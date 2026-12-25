@@ -1,205 +1,244 @@
+# Continuous Integration (CI) workflow for the fy-refine workspace
 name: CI
 
+# Triggers: push to any branch, pull requests, or manual dispatch (with optional full mutation testing)
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_mutants:
+        description: "Run full-workspace mutation testing (slow; opt-in on demand)"
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: read
-
+# Concurrency control: cancel in-progress runs for the same ref when a new run starts
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
+# Least privilege: read-only repository contents
+permissions:
+  contents: read
 
 jobs:
-  test:
-    name: Test (${{ matrix.toolchain }}, ${{ matrix.features }})
+  # Job 1: full checks on stable toolchain (sharing toolchain, cache, and target/ artifacts)
+  stable:
+    name: Stable (fmt / no_std / powerset / doc / cov / package)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        toolchain: ["1.86.0", stable]
-        features:
-          - "--no-default-features"
-          - "--no-default-features --features alloc"
-          - "--no-default-features --features serde"
-          - "--features serde"
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@v7
+      # Install stable toolchain, fmt/clippy/llvm-tools components, and bare-metal cross-compilation target
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          persist-credentials: false
-      - name: Install Rust
-        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
-      - name: Test library, integration tests, and documentation
-        run: cargo +${{ matrix.toolchain }} test --workspace --locked ${{ matrix.features }}
-      - name: Test English and Chinese README examples
-        if: matrix.features == '--no-default-features --features alloc' || matrix.features == '--features serde'
-        env:
-          TOOLCHAIN: ${{ matrix.toolchain }}
-          FEATURES: ${{ matrix.features }}
+          components: rustfmt, clippy, llvm-tools-preview
+          targets: thumbv7m-none-eabi
+      # Share Cargo registry and target/ cache across the stable job to avoid recompiling dependencies
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: stable
+      # Install auxiliary QA tools (pinned versions for reproducible checks)
+      - name: Install CI tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack@0.6.48,cargo-llvm-cov@0.9.4
+      # 1. Fast-fail formatting check
+      - name: Format check
+        run: cargo fmt --all -- --check
+      # 2. Bare-metal Cortex-M3 (thumbv7m-none-eabi) cross-compilation checks across all 6 no_std (and alloc) feature combinations
+      - name: Check bare-metal no_std (thumbv7m-none-eabi)
         run: |
-          python3 - <<'PY'
-          import json, os, shlex, subprocess
-
-          tc = os.environ["TOOLCHAIN"]
-          feat = shlex.split(os.environ["FEATURES"])
-          cmd = ["cargo", f"+{tc}", "build", "--workspace", "--locked", "--message-format=json", *feat]
-          proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
-
-          externs = []
-          dep_dirs = set()
-          for line in proc.stdout.splitlines():
-              msg = json.loads(line)
-              if msg.get("reason") != "compiler-artifact":
-                  continue
-              kinds = msg["target"]["kind"]
-              if "lib" not in kinds and "proc-macro" not in kinds:
-                  continue
-              name = msg["target"]["name"].replace("-", "_")
-              for path in msg.get("filenames", []):
-                  if path.endswith((".rlib", ".rmeta", ".so", ".dylib", ".dll")):
-                      dep_dirs.add(os.path.dirname(path))
-                      if name in ("fy_refine", "fy_refine_core") and path.endswith((".rlib", ".rmeta")):
-                          externs.append((name, path))
-
-          args = []
-          for k, v in sorted(externs):
-              args += ["--extern", f"{k}={v}"]
-          for d in sorted(dep_dirs):
-              args += ["-L", f"dependency={d}"]
-
-          for readme in ("README.md", "README.zh-CN.md"):
-              subprocess.run(["rustdoc", f"+{tc}", "--test", readme, "--edition=2024", *args], check=True)
-          PY
-
-  nightly:
-    name: Nightly tests, Clippy, and documentation
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install nightly Rust
-        run: rustup toolchain install nightly --profile minimal --component clippy
-      - run: cargo +nightly test --workspace --locked --features "serde,nightly"
-      - run: cargo +nightly clippy --workspace --locked --all-targets --features "serde,nightly" -- -D warnings
-      - run: cargo +nightly doc --workspace --locked --no-deps --features "serde,nightly"
+          cargo check --locked --workspace --no-default-features --target thumbv7m-none-eabi
+          cargo check --locked -p fy-refine-core --no-default-features --features serde --target thumbv7m-none-eabi
+          cargo check --locked -p fy-refine-core --no-default-features --features alloc --target thumbv7m-none-eabi
+          cargo check --locked -p fy-refine-core --no-default-features --features alloc,serde --target thumbv7m-none-eabi
+          cargo check --locked -p fy-refine --no-default-features --features macros,serde --target thumbv7m-none-eabi
+          cargo check --locked -p fy-refine --no-default-features --features alloc,macros,serde --target thumbv7m-none-eabi
+      # 3. Run unit, integration, and doc tests across the full feature powerset with cargo-hack
+      - name: Test feature powerset
+        run: cargo hack test --feature-powerset --workspace --locked
+      # 4. Run strict Clippy checks (zero warnings) across the full feature powerset with cargo-hack
+      - name: Clippy feature powerset
+        run: cargo hack clippy --feature-powerset --workspace --all-targets --locked -- -D warnings
+      # 5. Run Rustdoc checks (including private items and broken intra-doc links) across the full feature powerset
+      - name: Doc feature powerset
         env:
           RUSTDOCFLAGS: -D warnings
-      - name: Test English and Chinese README examples (nightly)
+        run: cargo hack doc --feature-powerset --workspace --no-deps --document-private-items --locked
+      # 6. Collect code coverage (outputs live under target/llvm-cov-target; ensure target/ exists before writing LCOV)
+      - name: Run coverage and generate LCOV
+        run: |
+          mkdir -p target
+          cargo llvm-cov --locked --workspace --all-features --lcov --output-path target/lcov.info
+      # 7. Print coverage summary and enforce threshold: fail if workspace line coverage is below 90%
+      - name: Check coverage threshold (90% lines)
+        run: cargo llvm-cov report --summary-only --fail-under-lines 90
+      # 8. Dry-run workspace packaging (verify tarball completeness, identical license copies, and standalone builds)
+      - name: Verify workspace packaging
+        run: |
+          for sub in crates/core crates/macro crates/facade; do
+            cmp -s LICENSE-MIT "${sub}/LICENSE-MIT"
+            cmp -s LICENSE-APACHE "${sub}/LICENSE-APACHE"
+          done
+          cargo package --workspace --locked
+          for pkg in target/package/fy-refine-*.crate; do
+            tar -tzf "$pkg" | grep -q '/LICENSE-MIT$'
+            tar -tzf "$pkg" | grep -q '/LICENSE-APACHE$'
+            tar -tzf "$pkg" | grep -q '/README.md$'
+          done
+      # 9. Upload coverage artifact even on intermediate failures for debugging
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-lcov
+          path: target/lcov.info
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Job 2: Windows cross-platform tests (verify platform path lexing, OsStr/WTF-8, and encoding differences)
+  windows:
+    name: Windows (all-features test)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: windows
+      - name: Test workspace on Windows
+        run: cargo test --locked --workspace --all-features
+
+  # Job 3: Minimum Supported Rust Version (MSRV 1.88.0) compatibility checks and feature powerset tests
+  msrv:
+    name: MSRV (1.88.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install MSRV toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.88.0
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: msrv
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack@0.6.48
+      # Check feature powerset without dev-dependencies; omit --locked to avoid lockfile mismatches with temporary manifest stripping
+      - name: Check MSRV feature powerset (no-dev-deps)
+        run: cargo hack check --feature-powerset --workspace --no-dev-deps
+      # Run full feature powerset tests on the MSRV toolchain
+      - name: Test MSRV feature powerset
+        run: cargo hack test --feature-powerset --workspace --locked
+
+  # Job 4: Miri undefined behavior and memory leak checks
+  # Uses pinned nightly-2026-12-04 solely to run Miri; the crates themselves use no nightly features
+  miri:
+    name: Miri
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      # Dated nightly toolchains must be specified via the toolchain input, so the action itself tracks master
+      - name: Install toolchain for Miri
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-04
+          components: miri
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: miri
+      # Run Miri under all features to catch UB, strict provenance violations, alignment errors, and memory leaks
+      - name: Miri check (workspace)
         env:
-          TOOLCHAIN: nightly
-          FEATURES: '--features serde,nightly'
-        run: |
-          python3 - <<'PY'
-          import json, os, shlex, subprocess
+          MIRIFLAGS: -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check
+        run: cargo miri test --locked --workspace --all-features
 
-          tc = os.environ["TOOLCHAIN"]
-          feat = shlex.split(os.environ["FEATURES"])
-          cmd = ["cargo", f"+{tc}", "build", "--workspace", "--locked", "--message-format=json", *feat]
-          proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
-
-          externs = []
-          dep_dirs = set()
-          for line in proc.stdout.splitlines():
-              msg = json.loads(line)
-              if msg.get("reason") != "compiler-artifact":
-                  continue
-              kinds = msg["target"]["kind"]
-              if "lib" not in kinds and "proc-macro" not in kinds:
-                  continue
-              name = msg["target"]["name"].replace("-", "_")
-              for path in msg.get("filenames", []):
-                  if path.endswith((".rlib", ".rmeta", ".so", ".dylib", ".dll")):
-                      dep_dirs.add(os.path.dirname(path))
-                      if name in ("fy_refine", "fy_refine_core") and path.endswith((".rlib", ".rmeta")):
-                          externs.append((name, path))
-
-          args = []
-          for k, v in sorted(externs):
-              args += ["--extern", f"{k}={v}"]
-          for d in sorted(dep_dirs):
-              args += ["-L", f"dependency={d}"]
-
-          for readme in ("README.md", "README.zh-CN.md"):
-              subprocess.run(["rustdoc", f"+{tc}", "--test", readme, "--edition=2024", *args], check=True)
-          PY
-
-  quality:
-    name: Format, Clippy, documentation, and package check
+  # Job 5: standalone mutation testing (PR diff when .rs files change, or manual full-workspace run)
+  mutants:
+    name: Mutants
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_mutants)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-      - run: cargo +stable fmt --all -- --check
-      - run: cargo +stable clippy --workspace --locked --all-targets --no-default-features -- -D warnings
-      - run: cargo +stable clippy --workspace --locked --all-targets --features serde -- -D warnings
-      - run: cargo +stable doc --workspace --locked --no-deps --features serde
+          fetch-depth: 0
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: mutants
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run cargo-mutants (PR diff)
+        if: github.event_name == 'pull_request'
         env:
-          RUSTDOCFLAGS: -D warnings
-      - name: Validate core and macro package contents and build
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          cargo +stable package -p fy-refine-core --locked
-          cargo +stable package -p fy-refine-macro --locked
-
-  coverage:
-    name: Coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install Rust and LLVM tools
-        run: rustup toolchain install stable --profile minimal --component llvm-tools-preview
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@ab6895351a88b908e96a4697860d4ffea5e57dbe # v2
-        with:
-          tool: cargo-llvm-cov@0.9.1
-      - name: Collect coverage across feature sets
+          mkdir -p target
+          if [[ "$HEAD_REF" == release/* ]]; then
+            echo "Release branch PR (${HEAD_REF}); skipping incremental cargo-mutants."
+            exit 0
+          fi
+          CHANGED_RS=$(git diff --name-only "origin/${BASE_REF}...HEAD" -- '*.rs' | wc -l)
+          if [[ "$CHANGED_RS" -eq 0 ]]; then
+            echo "No Rust source files changed in this PR; skipping cargo-mutants."
+            exit 0
+          fi
+          if [[ "$CHANGED_RS" -gt 30 ]]; then
+            echo "Large PR (${CHANGED_RS} Rust files changed); skipping automatic PR cargo-mutants to avoid timeout."
+            exit 0
+          fi
+          git diff "origin/${BASE_REF}...HEAD" -- '*.rs' > target/pr.diff
+          cargo mutants --workspace --all-features --in-place --no-shuffle --output target --in-diff target/pr.diff
+      - name: Run cargo-mutants (manual full workspace)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_mutants
         run: |
-          cargo +stable llvm-cov clean --workspace
-          cargo +stable llvm-cov --workspace --locked --no-default-features --no-report
-          cargo +stable llvm-cov --workspace --locked --features serde --no-report
-          mkdir -p target/coverage
-          cargo +stable llvm-cov report --lcov --ignore-filename-regex '/tests/' --output-path target/coverage/lcov.info
-          cargo +stable llvm-cov report --summary-only --ignore-filename-regex '/tests/'
-      # Use the read-only, short-lived GitHub Actions token; no repository secret is needed.
-      - name: Upload coverage to Coveralls
-        if: github.event.repository.private == false
-        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2
+          mkdir -p target
+          cargo mutants --workspace --all-features --in-place --no-shuffle --output target
+      - name: Upload mutants results
+        uses: actions/upload-artifact@v7
+        if: always()
         with:
-          github-token: ${{ github.token }}
-          file: target/coverage/lcov.info
-          format: lcov
-          flag-name: unittests
-          fail-on-error: true
+          name: mutants-output
+          path: target/mutants.out/
+          if-no-files-found: ignore
+          retention-days: 14
 
-  no-std:
-    name: no_std (${{ matrix.target }}, ${{ matrix.features }})
+  # Job 6: floating nightly doctests and docs.rs build warning check (non-blocking early warning for upstream diagnostics or doc_cfg changes)
+  nightly-docs:
+    name: Nightly Doctests & docs.rs (non-blocking)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [wasm32-unknown-unknown, thumbv7m-none-eabi]
-        features: ["--no-default-features", "--no-default-features --features alloc"]
+    timeout-minutes: 30
+    continue-on-error: true
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@v7
+      - name: Install latest nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
         with:
-          persist-credentials: false
-      - name: Install Rust and target
-        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
-      - name: Check without the standard library
-        run: cargo +stable check --workspace --locked --lib --target ${{ matrix.target }} ${{ matrix.features }}
+          prefix-key: nightly-docs
+      - name: Nightly doctests
+        run: cargo test --locked --workspace --doc --all-features
+      - name: Simulate docs.rs build (--cfg docsrs)
+        env:
+          RUSTDOCFLAGS: --cfg docsrs -D warnings
+        run: cargo doc --locked --workspace --all-features --no-deps

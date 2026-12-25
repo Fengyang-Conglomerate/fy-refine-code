@@ -1,21 +1,42 @@
 [workspace]
-members = ["crates/core", "crates/macro", "crates/fy-refine"]
+members = [
+    "crates/core",
+    "crates/macro",
+    "crates/facade"
+]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.86"
-authors = ["Fengyang Conglomerate Software Department"]
+rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Fengyang-Conglomerate/fy-refine-code"
-keywords = ["refinement-types", "type-safety", "no-std", "validation", "predicate"]
+keywords = ["refinement", "types", "verification", "no-std"]
 categories = ["no-std", "data-structures", "rust-patterns"]
 
-[workspace.dependencies]
-fy-refine-core = { version = "0.1.0", path = "crates/core", default-features = false }
-fy-refine-macro = { version = "0.1.0", path = "crates/macro" }
-serde = { version = "1", default-features = false }
-
 [workspace.lints.rust]
-missing_docs = "deny"
+# Disallow `pub` items unreachable from outside the crate to keep module boundaries clean
+unreachable_pub = "warn"
+# Enforce modern Rust idioms (e.g., explicit elided lifetimes like `&Foo<'_>`)
+rust_2018_idioms = { level = "warn", priority = -1 }
+# Require documentation on public items
+missing_docs = "warn"
+# Require `Debug` implementations on public types
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+# Enforce 2018 module layout and reject legacy `mod.rs` files
+mod_module_files = "deny"
+# Enable strict pedantic lints for code quality, performance, and readability
+pedantic = { level = "warn", priority = -1 }
+# Lint Cargo.toml metadata (e.g., duplicate dependencies, missing fields)
+cargo = { level = "warn", priority = -1 }
+# Require SAFETY comments on every `unsafe` block and restrict each block to one operation
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+# Prevent implicit arithmetic overflow and unfinished placeholder macros in pure functions and contracts
+arithmetic_side_effects = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"

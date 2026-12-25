@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 396" width="960" height="396" role="img" aria-label="Dual-Axis Orthogonal Peeling (HasBase x HasView) and Pure View Firewall">
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
+    }
+    .mono {
+      font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    }
+    .canvas { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.5; }
+    .title { fill: #0f172a; font-size: 15.5px; font-weight: 700; }
+    .subtitle { fill: #475569; font-size: 11.5px; }
+    .card-blue { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.5; }
+    .card-slate { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+    .card-green { fill: #ecfdf5; stroke: #10b981; stroke-width: 1.5; }
+    .card-fw { fill: #fff1f2; stroke: #e11d48; stroke-width: 1.8; stroke-dasharray: 6 3; }
+    .shield-stroke { fill: none; stroke: #e11d48; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .chip-fw { fill: #ffe4e6; stroke: #fda4af; stroke-width: 1; }
+    .chip-code-blue { fill: #dbeafe; }
+    .chip-code-slate { fill: #f1f5f9; }
+    .chip-code-green { fill: #d1fae5; }
+    .head-blue { fill: #1d4ed8; font-size: 13px; font-weight: 700; }
+    .head-slate { fill: #334155; font-size: 13px; font-weight: 700; }
+    .head-green { fill: #047857; font-size: 13px; font-weight: 700; }
+    .head-fw { fill: #be123c; font-size: 13.5px; font-weight: 700; }
+    .code-blue { fill: #1e3a8a; font-size: 11px; font-weight: 600; }
+    .code-slate { fill: #1e293b; font-size: 11px; font-weight: 600; }
+    .code-green { fill: #064e3b; font-size: 10.5px; font-weight: 600; }
+    .fw-item { fill: #9f1239; font-size: 10.5px; font-weight: 600; }
+    .note { fill: #475569; font-size: 11px; }
+    .arrow-v { stroke: #6366f1; stroke-width: 2.2; fill: none; }
+    .arrow-h { stroke: #0284c7; stroke-width: 2.2; fill: none; }
+    .arrow-v-head { fill: #6366f1; }
+    .arrow-h-head { fill: #0284c7; }
+    .axis-v { fill: #4f46e5; font-size: 11.5px; font-weight: 700; }
+    .axis-h { fill: #0369a1; font-size: 11px; font-weight: 700; }
+    .badge-bg-v { fill: #eef2ff; stroke: #a5b4fc; stroke-width: 1; }
+    .badge-bg-h { fill: #e0f2fe; stroke: #7dd3fc; stroke-width: 1; }
+    .footer-text { fill: #64748b; font-size: 11.5px; }
+
+    @media (prefers-color-scheme: dark) {
+      .canvas { fill: #0f172a; stroke: #334155; }
+      .title { fill: #f8fafc; }
+      .subtitle { fill: #94a3b8; }
+      .card-blue { fill: #172554; stroke: #60a5fa; }
+      .card-slate { fill: #1e293b; stroke: #94a3b8; }
+      .card-green { fill: #064e3b; stroke: #34d399; }
+      .card-fw { fill: #2d0a16; stroke: #fb7185; }
+      .shield-stroke { stroke: #fb7185; }
+      .chip-fw { fill: #4c0519; stroke: #f43f5e; }
+      .chip-code-blue { fill: #1e3a8a; }
+      .chip-code-slate { fill: #334155; }
+      .chip-code-green { fill: #065f46; }
+      .head-blue { fill: #93c5fd; }
+      .head-slate { fill: #e2e8f0; }
+      .head-green { fill: #6ee7b7; }
+      .head-fw { fill: #fda4af; }
+      .code-blue { fill: #dbeafe; }
+      .code-slate { fill: #f1f5f9; }
+      .code-green { fill: #d1fae5; }
+      .fw-item { fill: #fecdd3; }
+      .note { fill: #cbd5e1; }
+      .arrow-v { stroke: #818cf8; }
+      .arrow-h { stroke: #38bdf8; }
+      .arrow-v-head { fill: #818cf8; }
+      .arrow-h-head { fill: #38bdf8; }
+      .axis-v { fill: #a5b4fc; }
+      .axis-h { fill: #7dd3fc; }
+      .badge-bg-v { fill: #1e1b4b; stroke: #6366f1; }
+      .badge-bg-h { fill: #0c4a6e; stroke: #0284c7; }
+      .footer-text { fill: #94a3b8; }
+    }
+  </style>
+
+  <defs>
+    <marker id="ah-v" markerWidth="9" markerHeight="7" refX="7" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" class="arrow-v-head"/>
+    </marker>
+    <marker id="ah-h" markerWidth="9" markerHeight="7" refX="7" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" class="arrow-h-head"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="956" height="392" rx="14" class="canvas"/>
+
+  <!-- Header -->
+  <text x="26" y="34" class="title">Dual-Axis Orthogonal Peeling (HasBase × HasView) &amp; Pure View Firewall</text>
+  <text x="934" y="34" text-anchor="end" class="mono subtitle">#[repr(transparent)] · zero runtime cost</text>
+
+  <!-- Top-Left -->
+  <rect x="26" y="58" width="248" height="104" rx="10" class="card-blue"/>
+  <text x="150" y="82" text-anchor="middle" class="head-blue">Refined Carrier (Nested Subset)</text>
+  <rect x="38" y="94" width="224" height="28" rx="6" class="chip-code-blue"/>
+  <text x="150" y="112" text-anchor="middle" class="mono code-blue">Subset&lt;Q, Subset&lt;P, Vec&lt;T&gt;&gt;&gt;</text>
+  <text x="150" y="144" text-anchor="middle" class="note">Struct bounds enforce HasView &amp; PredOnView</text>
+
+  <!-- Bottom-Left -->
+  <rect x="26" y="242" width="248" height="100" rx="10" class="card-slate"/>
+  <text x="150" y="266" text-anchor="middle" class="head-slate">Underlying Carrier (Proof Peeled)</text>
+  <rect x="38" y="278" width="224" height="28" rx="6" class="chip-code-slate"/>
+  <text x="150" y="296" text-anchor="middle" class="mono code-slate">Vec&lt;T&gt; / String / Box&lt;T&gt; / &amp;T</text>
+  <text x="150" y="326" text-anchor="middle" class="note">HasBase peels arbitrary Subset layers</text>
+
+  <!-- Left Vertical Arrow -->
+  <line x1="150" y1="164" x2="150" y2="236" class="arrow-v" marker-end="url(#ah-v)"/>
+  <rect x="64" y="185" width="172" height="28" rx="6" class="badge-bg-v"/>
+  <text x="150" y="203" text-anchor="middle" class="axis-v">HasBase · peel proofs</text>
+
+  <!-- Center Shield Pillar -->
+  <rect x="352" y="54" width="244" height="296" rx="12" class="card-fw"/>
+  <path d="M474 66 L488 71 L488 82 C488 90 482 96 474 99 C466 96 460 90 460 82 L460 71 Z" class="shield-stroke"/>
+  <path d="M469 77 L479 87 M479 77 L469 87" class="shield-stroke"/>
+  <text x="474" y="118" text-anchor="middle" class="head-fw">Pure View Firewall</text>
+  <text x="474" y="135" text-anchor="middle" class="subtitle">Blocks impure state &amp; physical metadata</text>
+
+  <rect x="366" y="148" width="216" height="26" rx="6" class="chip-fw"/>
+  <text x="474" y="165" text-anchor="middle" class="mono fw-item">✕ Cell / RefCell / UnsafeCell</text>
+
+  <rect x="366" y="180" width="216" height="26" rx="6" class="chip-fw"/>
+  <text x="474" y="197" text-anchor="middle" class="mono fw-item">✕ &amp;mut T exclusive references</text>
+
+  <rect x="366" y="212" width="216" height="26" rx="6" class="chip-fw"/>
+  <text x="474" y="229" text-anchor="middle" class="mono fw-item">✕ capacity() / as_slices()</text>
+
+  <rect x="366" y="244" width="216" height="26" rx="6" class="chip-fw"/>
+  <text x="474" y="261" text-anchor="middle" class="mono fw-item">✕ hash buckets / Rc·Arc counts</text>
+
+  <rect x="366" y="276" width="216" height="26" rx="6" class="chip-fw"/>
+  <text x="474" y="293" text-anchor="middle" class="mono fw-item">✕ Cow borrowed/owned tag</text>
+
+  <rect x="366" y="308" width="216" height="26" rx="6" class="chip-fw"/>
+  <text x="474" y="325" text-anchor="middle" class="mono fw-item">✕ #[refine(opaque)] fields</text>
+
+  <!-- Horizontal Arrows -->
+  <line x1="276" y1="110" x2="348" y2="110" class="arrow-h"/>
+  <line x1="598" y1="110" x2="652" y2="110" class="arrow-h" marker-end="url(#ah-h)"/>
+  <rect x="281" y="76" width="64" height="24" rx="5" class="badge-bg-h"/>
+  <text x="313" y="92" text-anchor="middle" class="axis-h">HasView</text>
+  <rect x="601" y="76" width="56" height="24" rx="5" class="badge-bg-h"/>
+  <text x="629" y="92" text-anchor="middle" class="axis-h">keep P,Q</text>
+
+  <line x1="276" y1="292" x2="348" y2="292" class="arrow-h"/>
+  <line x1="598" y1="292" x2="652" y2="292" class="arrow-h" marker-end="url(#ah-h)"/>
+  <rect x="281" y="258" width="64" height="24" rx="5" class="badge-bg-h"/>
+  <text x="313" y="274" text-anchor="middle" class="axis-h">HasView</text>
+  <rect x="601" y="258" width="56" height="24" rx="5" class="badge-bg-h"/>
+  <text x="629" y="274" text-anchor="middle" class="axis-h">canonical</text>
+
+  <!-- Top-Right -->
+  <rect x="660" y="58" width="274" height="104" rx="10" class="card-green"/>
+  <text x="797" y="82" text-anchor="middle" class="head-green">Refined Pure View (Proofs Preserved)</text>
+  <rect x="670" y="94" width="254" height="28" rx="6" class="chip-code-green"/>
+  <text x="797" y="112" text-anchor="middle" class="mono code-green">&amp;Subset&lt;Q, Subset&lt;P, SliceView&lt;T&gt;&gt;&gt;</text>
+  <text x="797" y="144" text-anchor="middle" class="note">as_view() normalizes storage without losing P,Q</text>
+
+  <!-- Bottom-Right -->
+  <rect x="660" y="242" width="274" height="100" rx="10" class="card-green"/>
+  <text x="797" y="266" text-anchor="middle" class="head-green">Idempotent Canonical View (Anchor)</text>
+  <rect x="670" y="278" width="254" height="28" rx="6" class="chip-code-green"/>
+  <text x="797" y="296" text-anchor="middle" class="mono code-green">str / SliceView / DequeView / &lt;T&gt;View</text>
+  <text x="797" y="326" text-anchor="middle" class="note">Anchors BaseFunc / BaseEq / BaseOrd / BaseHash</text>
+
+  <!-- Right Vertical Arrow -->
+  <line x1="797" y1="164" x2="797" y2="236" class="arrow-v" marker-end="url(#ah-v)"/>
+  <rect x="711" y="185" width="172" height="28" rx="6" class="badge-bg-v"/>
+  <text x="797" y="203" text-anchor="middle" class="axis-v">HasBase · peel proofs</text>
+
+  <!-- Footer -->
+  <text x="480" y="376" text-anchor="middle" class="footer-text">Vertical (HasBase) peels Subset proofs · Horizontal (HasView) peels storage through firewall · Both axes commute</text>
+</svg>

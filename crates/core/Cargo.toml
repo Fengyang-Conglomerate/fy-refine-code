@@ -3,26 +3,33 @@ name = "fy-refine-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-authors.workspace = true
 license.workspace = true
 repository.workspace = true
-readme = "../../README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Core refinement types, safety contracts, and pure predicate combinators for fy-refine"
-
-[package.metadata.docs.rs]
-features = ["serde"]
+readme = "README.md"
+description = "Core no_std kernel for fy-refine"
 
 [features]
-default = ["std"]
+# Core kernel defaults to pure `no_std`; the `fy-refine` facade enables `std` + `macros` by default
+default = []
+# Enable standard library support (implies `alloc`)
 std = ["alloc", "serde?/std"]
+# Enable heap-allocated container support
 alloc = ["serde?/alloc"]
+# Enable optional `serde` transparent serialization and checked deserialization
 serde = ["dep:serde"]
-nightly = []
 
 [dependencies]
-serde = { workspace = true, optional = true }
+# `serde` has stably provided the `alloc` feature since 1.0.99 for `no_std + alloc` forwarding without tightening downstream version bounds
+serde = { version = "1.0.99", default-features = false, optional = true }
+
+[dev-dependencies]
+toml = "1.0"
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
