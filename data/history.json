@@ -8,11 +8,26 @@
       "value": 1
     },
     {
+      "date": "2026-12-25",
+      "value": 2
+    },
+    {
       "date": "2026-12-26",
-      "value": 1
+      "value": 2
     }
   ],
-  "releases": [],
+  "releases": [
+    {
+      "tag": "v0.1.0",
+      "date": "2026-12-26",
+      "prerelease": false
+    },
+    {
+      "tag": "v0.2.0",
+      "date": "2026-12-26",
+      "prerelease": false
+    }
+  ],
   "secondary": {
     "kind": "crates",
     "points": [
