@@ -20,15 +20,15 @@ English | [简体中文](README.zh-CN.md)
 
 ### 1. Dual-Axis Orthogonal Peeling × Pure Observation View Firewall
 
-![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/dual-axis-firewall.svg)
+![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/dual-axis-firewall.svg)
 
 ### 2. Lossless Bidirectional Exact Proof Flow
 
-![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/exact-proof-flow.svg)
+![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/exact-proof-flow.svg)
 
 ### 3. Three-Tier Canonical Float Lattice & Infinite Monotonic Inheritance
 
-![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/float-lattice.svg)
+![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/float-lattice.svg)
 
 ---
 
@@ -173,6 +173,8 @@ fy-refine = "0.2"
 ---
 
 ## Star History & Download Trends
+
+> The `crates.io` curve below aggregates total downloads across all three workspace crates (`fy-refine`, `fy-refine-core`, `fy-refine-macro`), while the header `Downloads` badge reports downloads for the `fy-refine` facade crate alone.
 
 <p align="center">
   <picture>

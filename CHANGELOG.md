@@ -4,6 +4,13 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 All notable changes to the `fy-refine` workspace (`fy-refine`, `fy-refine-core`, `fy-refine-macro`) are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-26
+
+### Changed
+
+- **Chart Workflow Upgrade & Push-Concurrency Guard**: Upgraded `fy-starchart` to `v0.1.2` across `star-history.yml` and `release.yml` (restoring full static SVG visibility, accurate historical `v0.1.0` timeline placement, and single-binary caching) and unified both workflows under the `star-history` concurrency group with `cancel-in-progress: false`.
+- **Download Metric Scope Note**: Clarified in the README trend section that the `crates.io` curve aggregates downloads across all three workspace crates while the top `Downloads` badge shows the `fy-refine` facade crate alone.
+
 ## [0.2.1] - 2026-12-26
 
 ### Changed

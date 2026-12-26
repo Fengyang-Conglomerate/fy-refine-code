@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: star-history
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -37,7 +37,7 @@ jobs:
           fi
 
       - name: Generate star history charts via fy-starchart
-        uses: Fengyang-Conglomerate/fy-starchart-code@v0.1.1
+        uses: Fengyang-Conglomerate/fy-starchart-code@v0.1.2
         with:
           mode: repo
           target: ${{ github.repository }}

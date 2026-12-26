@@ -20,15 +20,15 @@
 
 ### 1. 双轴正交剥壳 × 纯观察视图防火墙
 
-![双轴正交剥壳与纯观察视图防火墙](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/dual-axis-firewall.zh-CN.svg)
+![双轴正交剥壳与纯观察视图防火墙](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/dual-axis-firewall.zh-CN.svg)
 
 ### 2. 无信息损失双向精确证明流
 
-![无信息损失双向精确证明流](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/exact-proof-flow.zh-CN.svg)
+![无信息损失双向精确证明流](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/exact-proof-flow.zh-CN.svg)
 
 ### 3. 三层规范浮点阶梯与无穷单调继承
 
-![三层规范浮点精化阶梯与无穷多层单调继承](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/float-lattice.zh-CN.svg)
+![三层规范浮点精化阶梯与无穷多层单调继承](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/float-lattice.zh-CN.svg)
 
 ---
 
@@ -173,6 +173,8 @@ fy-refine = "0.2"
 ---
 
 ## Star 历史与下载趋势
+
+> 下图中的 `crates.io` 曲线汇总统计工作区三包（`fy-refine`、`fy-refine-core`、`fy-refine-macro`）的累计总下载量，页首 `Downloads` 徽章展示门面包 `fy-refine` 单包下载量。
 
 <p align="center">
   <picture>

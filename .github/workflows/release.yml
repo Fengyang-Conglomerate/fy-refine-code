@@ -80,6 +80,9 @@ jobs:
     name: Refresh Star History Charts
     needs: release
     if: github.event.repository.private == false
+    concurrency:
+      group: star-history
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -97,7 +100,7 @@ jobs:
           fi
 
       - name: Generate star history charts via fy-starchart
-        uses: Fengyang-Conglomerate/fy-starchart-code@v0.1.1
+        uses: Fengyang-Conglomerate/fy-starchart-code@v0.1.2
         with:
           mode: repo
           target: ${{ github.repository }}
