@@ -1,10 +1,14 @@
 # Continuous Integration (CI) workflow for the fy-refine workspace
 name: CI
 
-# Triggers: push to any branch, pull requests, or manual dispatch (with optional full mutation testing)
+# Triggers: push to main, pull requests targeting main, or manual dispatch (with optional full mutation testing)
 on:
   push:
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       run_mutants:
