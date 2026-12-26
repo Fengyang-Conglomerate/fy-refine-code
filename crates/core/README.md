@@ -1,8 +1,10 @@
 # fy-refine-core
 
 [![Crates.io](https://img.shields.io/crates/v/fy-refine-core.svg)](https://crates.io/crates/fy-refine-core)
-[![Downloads](https://img.shields.io/crates/d/fy-refine-core.svg)](https://crates.io/crates/fy-refine-core)
 [![docs.rs](https://img.shields.io/docsrs/fy-refine-core)](https://docs.rs/fy-refine-core)
+[![Downloads](https://img.shields.io/crates/d/fy-refine-core.svg)](https://crates.io/crates/fy-refine-core)
+[![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
 [![no_std](https://img.shields.io/badge/no__std-default-brightgreen)](#feature-flags)
 [![Dependencies](https://img.shields.io/badge/required%20deps-0-brightgreen)](#feature-flags)

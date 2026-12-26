@@ -2,10 +2,11 @@
 
 [English](README.md) | 简体中文
 
-[![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/fy-refine.svg)](https://crates.io/crates/fy-refine)
-[![Downloads](https://img.shields.io/crates/d/fy-refine.svg)](https://crates.io/crates/fy-refine)
 [![docs.rs](https://img.shields.io/docsrs/fy-refine)](https://docs.rs/fy-refine)
+[![Downloads](https://img.shields.io/crates/d/fy-refine.svg)](https://crates.io/crates/fy-refine)
+[![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
 [![no_std](https://img.shields.io/badge/no__std-supported-brightgreen)](#特性矩阵)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#许可证)
@@ -19,15 +20,15 @@
 
 ### 1. 双轴正交剥壳 × 纯观察视图防火墙
 
-![双轴正交剥壳与纯观察视图防火墙](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.0/assets/dual-axis-firewall.zh-CN.svg)
+![双轴正交剥壳与纯观察视图防火墙](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/dual-axis-firewall.zh-CN.svg)
 
 ### 2. 无信息损失双向精确证明流
 
-![无信息损失双向精确证明流](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.0/assets/exact-proof-flow.zh-CN.svg)
+![无信息损失双向精确证明流](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/exact-proof-flow.zh-CN.svg)
 
 ### 3. 三层规范浮点阶梯与无穷单调继承
 
-![三层规范浮点精化阶梯与无穷多层单调继承](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.0/assets/float-lattice.zh-CN.svg)
+![三层规范浮点精化阶梯与无穷多层单调继承](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/float-lattice.zh-CN.svg)
 
 ---
 
@@ -173,11 +174,13 @@ fy-refine = "0.2"
 
 ## Star 历史与下载趋势
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.zh-CN.dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.zh-CN.light.svg" />
-  <img alt="fy-refine Star 历史与 crates.io 下载趋势" src="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.zh-CN.light.svg" />
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.zh-CN.dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.zh-CN.light.svg" />
+    <img alt="fy-refine Star 历史与 crates.io 下载趋势" width="100%" src="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.zh-CN.light.svg" />
+  </picture>
+</p>
 
 ---
 

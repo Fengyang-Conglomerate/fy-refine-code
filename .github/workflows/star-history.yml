@@ -19,6 +19,7 @@ permissions:
 jobs:
   update:
     name: Update Star History Charts
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -36,7 +37,7 @@ jobs:
           fi
 
       - name: Generate star history charts via fy-starchart
-        uses: Fengyang-Conglomerate/fy-starchart-code@v0.1.0
+        uses: Fengyang-Conglomerate/fy-starchart-code@v0.1.1
         with:
           mode: repo
           target: ${{ github.repository }}

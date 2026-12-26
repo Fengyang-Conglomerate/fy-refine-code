@@ -1,8 +1,10 @@
 # fy-refine-macro
 
 [![Crates.io](https://img.shields.io/crates/v/fy-refine-macro.svg)](https://crates.io/crates/fy-refine-macro)
-[![Downloads](https://img.shields.io/crates/d/fy-refine-macro.svg)](https://crates.io/crates/fy-refine-macro)
 [![docs.rs](https://img.shields.io/docsrs/fy-refine-macro)](https://docs.rs/fy-refine-macro)
+[![Downloads](https://img.shields.io/crates/d/fy-refine-macro.svg)](https://crates.io/crates/fy-refine-macro)
+[![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
 [![Proc Macro](https://img.shields.io/badge/crate-proc--macro-blueviolet)](#derive-macros)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
