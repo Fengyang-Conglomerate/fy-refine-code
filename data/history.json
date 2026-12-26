@@ -19,7 +19,7 @@
   "releases": [
     {
       "tag": "v0.1.0",
-      "date": "2026-12-26",
+      "date": "2026-11-23",
       "prerelease": false
     },
     {
@@ -29,6 +29,11 @@
     },
     {
       "tag": "v0.2.1",
+      "date": "2026-12-26",
+      "prerelease": false
+    },
+    {
+      "tag": "v0.2.2",
       "date": "2026-12-26",
       "prerelease": false
     }
@@ -66,7 +71,7 @@
       },
       {
         "date": "2026-12-26",
-        "value": 60
+        "value": 69
       }
     ]
   }
