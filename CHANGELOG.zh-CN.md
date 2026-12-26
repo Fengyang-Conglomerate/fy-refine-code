@@ -4,6 +4,13 @@
 
 本文件记录 `fy-refine` 工作区（`fy-refine`、`fy-refine-core`、`fy-refine-macro`）各版本的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
+## [0.2.2] - 2026-12-26
+
+### 改进
+
+- **升级图表工作流并消除推送竞争**：将 `star-history.yml` 与 `release.yml` 中的 `fy-starchart` 升级至 `v0.1.2`（恢复静态 SVG 渲染器终态完整可见性、还原 `v0.1.0` 真实发布时间轴位置并启用单二进制缓存），两处工作流统一接入 `star-history` 并发组（`cancel-in-progress: false`）防止推送竞争。
+- **补充下载统计口径说明**：在 README 趋势图小节明确标注图表统计工作区三包总下载量与页首门面包单包下载量徽章的口径差异。
+
 ## [0.2.1] - 2026-12-26
 
 ### 改进
