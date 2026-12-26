@@ -1,7 +1,17 @@
+# Dependabot configuration for automated Cargo and GitHub Actions version checks
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: monthly
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # dtolnay/rust-toolchain selects toolchains by branch/tag name rather than SemVer; prevent Dependabot from bumping it.
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"
+
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
     open-pull-requests-limit: 5

@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 356" width="960" height="356" role="img" aria-label="无信息损失双向精确证明流（AndFork 与 AndThen 短路分支）">
+  <style>
+    text {
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .mono {
+      font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", "WenQuanYi Zen Hei Mono", monospace;
+    }
+    .canvas { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.5; }
+    .title { fill: #0f172a; font-size: 16px; font-weight: 700; }
+    .subtitle { fill: #475569; font-size: 11.5px; }
+    .box-in { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+    .box-step { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.6; }
+    .box-ok { fill: #ecfdf5; stroke: #10b981; stroke-width: 1.8; }
+    .box-err1 { fill: #fff1f2; stroke: #e11d48; stroke-width: 1.6; }
+    .box-err2 { fill: #fffbeb; stroke: #d97706; stroke-width: 1.6; }
+    .box-hint { fill: #f1f5f9; stroke: #cbd5e1; stroke-width: 1.2; }
+    .pill-in { fill: #f1f5f9; }
+    .pill-step { fill: #dbeafe; }
+    .pill-ok { fill: #d1fae5; }
+    .pill-err1 { fill: #ffe4e6; }
+    .pill-err2 { fill: #fef3c7; }
+    .head-in { fill: #334155; font-size: 13px; font-weight: 700; }
+    .head-step { fill: #1d4ed8; font-size: 13.5px; font-weight: 700; }
+    .head-ok { fill: #047857; font-size: 13px; font-weight: 700; }
+    .head-err1 { fill: #be123c; font-size: 13px; font-weight: 700; }
+    .head-err2 { fill: #b45309; font-size: 13px; font-weight: 700; }
+    .code-in { fill: #1e293b; font-size: 11.5px; font-weight: 600; }
+    .code-step { fill: #1e3a8a; font-size: 11px; font-weight: 600; }
+    .code-ok { fill: #064e3b; font-size: 11.5px; font-weight: 600; }
+    .code-err1 { fill: #881337; font-size: 11.5px; font-weight: 600; }
+    .code-err2 { fill: #78350f; font-size: 11.5px; font-weight: 600; }
+    .note { fill: #475569; font-size: 11.5px; }
+    .hint-text { fill: #334155; font-size: 12px; font-weight: 700; }
+    .arr-neutral { stroke: #64748b; stroke-width: 2; fill: none; }
+    .arr-ok { stroke: #10b981; stroke-width: 2.2; fill: none; }
+    .arr-err1 { stroke: #e11d48; stroke-width: 2.2; fill: none; }
+    .arr-err2 { stroke: #d97706; stroke-width: 2.2; fill: none; }
+    .ah-neutral { fill: #64748b; }
+    .ah-ok { fill: #10b981; }
+    .ah-err1 { fill: #e11d48; }
+    .ah-err2 { fill: #d97706; }
+    .lbl-ok { fill: #047857; font-size: 11.5px; font-weight: 700; }
+    .lbl-err1 { fill: #be123c; font-size: 11.5px; font-weight: 700; }
+    .lbl-err2 { fill: #b45309; font-size: 11.5px; font-weight: 700; }
+
+    @media (prefers-color-scheme: dark) {
+      .canvas { fill: #0f172a; stroke: #334155; }
+      .title { fill: #f8fafc; }
+      .subtitle { fill: #94a3b8; }
+      .box-in { fill: #1e293b; stroke: #94a3b8; }
+      .box-step { fill: #172554; stroke: #60a5fa; }
+      .box-ok { fill: #064e3b; stroke: #34d399; }
+      .box-err1 { fill: #2d0a16; stroke: #fb7185; }
+      .box-err2 { fill: #2c1805; stroke: #fbbf24; }
+      .box-hint { fill: #1e293b; stroke: #475569; }
+      .pill-in { fill: #334155; }
+      .pill-step { fill: #1e3a8a; }
+      .pill-ok { fill: #065f46; }
+      .pill-err1 { fill: #4c0519; }
+      .pill-err2 { fill: #451a03; }
+      .head-in { fill: #e2e8f0; }
+      .head-step { fill: #93c5fd; }
+      .head-ok { fill: #6ee7b7; }
+      .head-err1 { fill: #fda4af; }
+      .head-err2 { fill: #fcd34d; }
+      .code-in { fill: #f1f5f9; }
+      .code-step { fill: #dbeafe; }
+      .code-ok { fill: #d1fae5; }
+      .code-err1 { fill: #fecdd3; }
+      .code-err2 { fill: #fef3c7; }
+      .note { fill: #cbd5e1; }
+      .hint-text { fill: #e2e8f0; }
+      .arr-neutral { stroke: #94a3b8; }
+      .arr-ok { stroke: #34d399; }
+      .arr-err1 { stroke: #fb7185; }
+      .arr-err2 { stroke: #fbbf24; }
+      .ah-neutral { fill: #94a3b8; }
+      .ah-ok { fill: #34d399; }
+      .ah-err1 { fill: #fb7185; }
+      .ah-err2 { fill: #fbbf24; }
+      .lbl-ok { fill: #6ee7b7; }
+      .lbl-err1 { fill: #fda4af; }
+      .lbl-err2 { fill: #fcd34d; }
+    }
+  </style>
+
+  <defs>
+    <marker id="m-n" markerWidth="9" markerHeight="7" refX="7" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" class="ah-neutral"/>
+    </marker>
+    <marker id="m-ok" markerWidth="9" markerHeight="7" refX="7" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" class="ah-ok"/>
+    </marker>
+    <marker id="m-e1" markerWidth="9" markerHeight="7" refX="7" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" class="ah-err1"/>
+    </marker>
+    <marker id="m-e2" markerWidth="9" markerHeight="7" refX="7" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" class="ah-err2"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="956" height="352" rx="14" class="canvas"/>
+
+  <!-- Header -->
+  <text x="26" y="34" class="title">无信息损失双向精确证明流（AndFork&lt;P, Q&gt; / AndThen&lt;P, Q&gt;）</text>
+  <text x="934" y="34" text-anchor="end" class="mono subtitle">Result&lt;Proof&lt;P, T, M&gt;, CheckErr&lt;P, T, M&gt;&gt;</text>
+
+  <!-- Input -->
+  <rect x="26" y="106" width="136" height="94" rx="10" class="box-in"/>
+  <text x="94" y="130" text-anchor="middle" class="head-in">输入载体</text>
+  <rect x="38" y="142" width="112" height="24" rx="6" class="pill-in"/>
+  <text x="94" y="158" text-anchor="middle" class="mono code-in">T / &amp;T / &amp;mut T</text>
+  <text x="94" y="186" text-anchor="middle" class="note">Val · Ref · Mut</text>
+
+  <!-- Arrow Input -> Step 1 -->
+  <line x1="164" y1="153" x2="200" y2="153" class="arr-neutral" marker-end="url(#m-n)"/>
+
+  <!-- Step 1: Check P -->
+  <rect x="206" y="106" width="144" height="94" rx="10" class="box-step"/>
+  <text x="278" y="130" text-anchor="middle" class="head-step">① 检查谓词 P</text>
+  <rect x="218" y="142" width="120" height="24" rx="6" class="pill-step"/>
+  <text x="278" y="158" text-anchor="middle" class="mono code-step">P::call(view)</text>
+  <text x="278" y="186" text-anchor="middle" class="note">线性短路起点</text>
+
+  <!-- Branch 1-True -> Step 2 -->
+  <path d="M350 134 C382 134, 386 104, 418 104" class="arr-ok" marker-end="url(#m-ok)"/>
+  <text x="383" y="98" text-anchor="middle" class="lbl-ok">true</text>
+
+  <!-- Branch 1-False -> Err 1 -->
+  <path d="M350 176 C394 176, 378 286, 418 286" class="arr-err1" marker-end="url(#m-e1)"/>
+  <text x="366" y="236" text-anchor="end" class="lbl-err1">false</text>
+
+  <!-- Step 2: Check Q (P already proven) -->
+  <rect x="424" y="56" width="192" height="96" rx="10" class="box-step"/>
+  <text x="520" y="80" text-anchor="middle" class="head-step">② 检查谓词 Q</text>
+  <rect x="436" y="92" width="168" height="24" rx="6" class="pill-step"/>
+  <text x="520" y="108" text-anchor="middle" class="mono code-step">前置已证 Subset&lt;P, T&gt;</text>
+  <text x="520" y="136" text-anchor="middle" class="note">AndThen 解锁 Index / Unwrap</text>
+
+  <!-- Branch 2-True -> Ok -->
+  <path d="M616 88 L674 88" class="arr-ok" marker-end="url(#m-ok)"/>
+  <text x="645" y="79" text-anchor="middle" class="lbl-ok">true</text>
+
+  <!-- Branch 2-False -> Err 2 -->
+  <path d="M616 128 C652 128, 636 196, 674 196" class="arr-err2" marker-end="url(#m-e2)"/>
+  <text x="633" y="182" text-anchor="end" class="lbl-err2">false</text>
+
+  <!-- Leaf Ok -->
+  <rect x="680" y="48" width="254" height="84" rx="10" class="box-ok"/>
+  <text x="807" y="70" text-anchor="middle" class="head-ok">✓ Ok · Proof（正向精确证明）</text>
+  <rect x="694" y="80" width="226" height="24" rx="6" class="pill-ok"/>
+  <text x="807" y="96" text-anchor="middle" class="mono code-ok">Subset&lt;And&lt;P, Q&gt;, T&gt;</text>
+  <text x="807" y="121" text-anchor="middle" class="note">零开销持有完整复合不变量</text>
+
+  <!-- Leaf Err 2 -->
+  <rect x="680" y="154" width="254" height="84" rx="10" class="box-err2"/>
+  <text x="807" y="176" text-anchor="middle" class="head-err2">✗ Err · OrBranch::Second</text>
+  <rect x="694" y="186" width="226" height="24" rx="6" class="pill-err2"/>
+  <text x="807" y="202" text-anchor="middle" class="mono code-err2">Subset&lt;And&lt;P, Not&lt;Q&gt;&gt;, T&gt;</text>
+  <text x="807" y="227" text-anchor="middle" class="note">完整保留前置 P，不丢弃任何事实</text>
+
+  <!-- Leaf Err 1 -->
+  <rect x="424" y="248" width="510" height="82" rx="10" class="box-err1"/>
+  <text x="679" y="270" text-anchor="middle" class="head-err1">✗ Err · OrBranch::First（第 1 步短路失败）</text>
+  <rect x="479" y="280" width="400" height="24" rx="6" class="pill-err1"/>
+  <text x="679" y="296" text-anchor="middle" class="mono code-err1">Subset&lt;Not&lt;P&gt;, T&gt;（不执行 Q，直接返还精准反面证明）</text>
+  <text x="679" y="320" text-anchor="middle" class="note">与 OrBranch::Second 构成互斥完备划分：¬P ⊔ (P ∧ ¬Q) ≡ ¬(P ∧ Q)</text>
+
+  <!-- Left Bottom Hint Card -->
+  <rect x="26" y="248" width="324" height="82" rx="10" class="box-hint"/>
+  <text x="42" y="272" class="hint-text">常用零开销转换</text>
+  <text x="42" y="294" class="note">• <tspan class="mono">into_branch()</tspan>：按求值序逐层剥离精确分支</text>
+  <text x="42" y="315" class="note">• <tspan class="mono">into_subset() / promise_*()</tspan>：等价改写承诺</text>
+</svg>

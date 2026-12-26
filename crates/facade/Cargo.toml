@@ -1,0 +1,39 @@
+[package]
+name = "fy-refine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+description = "Refinement types for Rust with pure observation view firewalls, lossless exact proofs, and white-box pure combinators"
+
+[features]
+# Facade enables `std` and derive macros by default for out-of-the-box ergonomics; `no_std` users can disable `default-features` and opt in selectively
+default = ["std", "macros"]
+# Enable standard library support (implies `alloc`)
+std = ["alloc", "fy-refine-core/std"]
+# Enable heap-allocated container support
+alloc = ["fy-refine-core/alloc"]
+# Enable optional `serde` transparent serialization and checked deserialization
+serde = ["fy-refine-core/serde"]
+# Enable `PureView` / `PureDrop` / `PureClone` / `PureEq` / `PureOrd` / `PureHash` derive macros
+macros = ["dep:fy-refine-macro"]
+
+[dependencies]
+fy-refine-core = { path = "../core", version = "0.2.0", default-features = false }
+fy-refine-macro = { path = "../macro", version = "0.2.0", optional = true }
+
+[dev-dependencies]
+# Test-only `serde >= 1.0.230` (`serde_derive` on `syn 3`) avoids workspace `multiple_crate_versions` warnings without tightening downstream public bounds
+serde = { version = "1.0.230", default-features = false, features = ["derive"] }
+toml = "1.0"
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

@@ -3,18 +3,23 @@ name = "fy-refine-macro"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-authors.workspace = true
 license.workspace = true
 repository.workspace = true
-readme = "../../README.md"
-keywords.workspace = true
-categories.workspace = true
-description = "Zero-dependency procedural derive macros for fy-refine (SafeValue, SafeDrop, SafeClone, Projectors)"
+keywords = ["refinement", "types", "verification", "proc-macro"]
+categories = ["data-structures", "rust-patterns", "development-tools::procedural-macro-helpers"]
+readme = "README.md"
+description = "Procedural derive macros for fy-refine"
 
 [lib]
 proc-macro = true
 
 [dependencies]
+proc-macro2 = "1.0.91"
+quote = "1.0.35"
+syn = { version = "3.0", default-features = false, features = ["derive", "parsing", "printing", "clone-impls", "proc-macro", "visit", "visit-mut"] }
+
+[dev-dependencies]
+fy-refine-core = { version = "0.2.0", path = "../core", features = ["std"] }
 
 [lints]
 workspace = true
