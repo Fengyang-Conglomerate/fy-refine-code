@@ -4,6 +4,13 @@
 
 本文件记录 `fy-refine` 工作区（`fy-refine`、`fy-refine-core`、`fy-refine-macro`）各版本的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
+## [0.2.1] - 2026-12-26
+
+### 改进
+
+- **README 徽章与图表排版统一**：按“包与文档 → CI 与覆盖率 → 兼容与形态 → 协议与社区”四组规范重排根 README 与子包（`fy-refine-core`、`fy-refine-macro`）徽章并接入 Codecov 覆盖率徽章；Star 历史与下载趋势 SVG 改为居中自适应宽度呈现。
+- **CI 覆盖率上报与自动发版联动**：在公开仓 CI 中新增 `codecov/codecov-action@v5` OIDC 无密覆盖率上报；新增 `v*` 标签触发的自动双语 GitHub Release 与 `star-history` 图表刷新工作流，并将 `fy-starchart` Action 升级至 `v0.1.1`。
+
 ## [0.2.0] - 2026-12-26
 
 `0.2.0` 是面向长期演进的全面架构重构版本：围绕**双轴正交剥壳**、**物理纯观察视图防火墙**、**无信息损失双向精确证明**与**白盒纯流/穷尽匹配算子**重写了核心契约、宏与门面包。

@@ -2,10 +2,11 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/fy-refine.svg)](https://crates.io/crates/fy-refine)
-[![Downloads](https://img.shields.io/crates/d/fy-refine.svg)](https://crates.io/crates/fy-refine)
 [![docs.rs](https://img.shields.io/docsrs/fy-refine)](https://docs.rs/fy-refine)
+[![Downloads](https://img.shields.io/crates/d/fy-refine.svg)](https://crates.io/crates/fy-refine)
+[![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
 [![no_std](https://img.shields.io/badge/no__std-supported-brightgreen)](#feature-matrix)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
@@ -19,15 +20,15 @@ English | [简体中文](README.zh-CN.md)
 
 ### 1. Dual-Axis Orthogonal Peeling × Pure Observation View Firewall
 
-![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.0/assets/dual-axis-firewall.svg)
+![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/dual-axis-firewall.svg)
 
 ### 2. Lossless Bidirectional Exact Proof Flow
 
-![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.0/assets/exact-proof-flow.svg)
+![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/exact-proof-flow.svg)
 
 ### 3. Three-Tier Canonical Float Lattice & Infinite Monotonic Inheritance
 
-![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.0/assets/float-lattice.svg)
+![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.1/assets/float-lattice.svg)
 
 ---
 
@@ -173,11 +174,13 @@ fy-refine = "0.2"
 
 ## Star History & Download Trends
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.en.dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.en.light.svg" />
-  <img alt="fy-refine Star History & crates.io Downloads" src="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.en.light.svg" />
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.en.dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.en.light.svg" />
+    <img alt="fy-refine Star History & crates.io Downloads" width="100%" src="https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/star-history/charts/star-chart.en.light.svg" />
+  </picture>
+</p>
 
 ---
 

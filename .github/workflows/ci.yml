@@ -28,6 +28,9 @@ jobs:
     name: Stable (fmt / no_std / powerset / doc / cov / package)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       # Install stable toolchain, fmt/clippy/llvm-tools components, and bare-metal cross-compilation target
@@ -90,7 +93,15 @@ jobs:
             tar -tzf "$pkg" | grep -q '/LICENSE-APACHE$'
             tar -tzf "$pkg" | grep -q '/README.md$'
           done
-      # 9. Upload coverage artifact even on intermediate failures for debugging
+      # 9. Upload coverage to Codecov via OIDC on public repos (placed after packaging so CLI files do not dirty git)
+      - name: Upload coverage to Codecov
+        if: github.event.repository.private == false
+        uses: codecov/codecov-action@v5
+        with:
+          files: target/lcov.info
+          use_oidc: true
+          fail_ci_if_error: false
+      # 10. Upload coverage artifact even on intermediate failures for debugging
       - name: Upload coverage report
         uses: actions/upload-artifact@v7
         if: always()

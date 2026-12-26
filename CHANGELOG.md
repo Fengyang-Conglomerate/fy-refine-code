@@ -4,6 +4,13 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 All notable changes to the `fy-refine` workspace (`fy-refine`, `fy-refine-core`, `fy-refine-macro`) are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-26
+
+### Changed
+
+- **Unified README Badges & Responsive Chart Layout**: Reordered badges across the root and subcrate READMEs (`fy-refine`, `fy-refine-core`, `fy-refine-macro`) into a consistent four-group layout with Codecov coverage badges, and centered the Star History & download trend SVG at full container width.
+- **Codecov OIDC & Automated Release Workflow**: Added tokenless `codecov/codecov-action@v5` OIDC reporting in CI, added tag-triggered bilingual GitHub Release creation chained with `star-history` chart refreshes, and upgraded `fy-starchart` to `v0.1.1`.
+
 ## [0.2.0] - 2026-12-26
 
 `0.2.0` is a comprehensive architectural overhaul designed for long-term evolution: the core contracts, derive macros, and facade crate have been redesigned around **dual-axis orthogonal peeling**, a **physically pure observation view firewall**, **lossless bidirectional exact proofs**, and **white-box pure stream and exhaustive enum-matching combinators**.
