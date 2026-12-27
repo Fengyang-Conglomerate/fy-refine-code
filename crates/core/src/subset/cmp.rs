@@ -719,4 +719,141 @@ mod tests {
             assert!(s_hash_set.contains("lookup"));
         }
     }
+
+    #[test]
+    fn custom_no_std_carrier_and_nested_dst_subset_borrow_work() {
+        use core::borrow::Borrow;
+        use core::ffi::CStr;
+
+        #[derive(Debug, Clone, PartialEq)]
+        struct RawPoint(f64, u32);
+
+        // Simulate a pure `no_std` stack-allocated fixed-capacity string carrier (without any manual `Borrow` impls for `Subset`).
+        #[derive(Debug, Clone, Copy)]
+        struct FixedStr<const N: usize> {
+            buf: [u8; N],
+            len: usize,
+        }
+        impl<const N: usize> FixedStr<N> {
+            fn from_ascii(s: &str) -> Self {
+                let bytes = s.as_bytes();
+                let mut buf = [0_u8; N];
+                buf[..bytes.len()].copy_from_slice(bytes);
+                Self {
+                    buf,
+                    len: bytes.len(),
+                }
+            }
+            fn as_str(&self) -> &str {
+                core::str::from_utf8(&self.buf[..self.len]).expect("valid utf-8")
+            }
+        }
+        impl<const N: usize> IsBase for FixedStr<N> {}
+        // SAFETY: Stack array and length scalar reduce to the idempotent `str` view with no interior mutability.
+        unsafe impl<const N: usize> HasView for FixedStr<N> {
+            type View = str;
+            fn view(&self) -> &str {
+                self.as_str()
+            }
+        }
+
+        // 1-, 2-, and 3-layer nested custom carriers automatically support `Borrow<str>`, `Borrow<Subset<P1, str>>`, and `Borrow<Subset<P2, Subset<P1, str>>>`.
+        let f1: Subset<IsNonEmpty, FixedStr<16>> =
+            Subset::try_from_val(FixedStr::from_ascii("en-US")).expect("non-empty");
+        let f2: Subset<P1, Subset<IsNonEmpty, FixedStr<16>>> =
+            Subset::try_from_val(f1).expect("p1");
+        let f3: Subset<P2, Subset<P1, Subset<IsNonEmpty, FixedStr<16>>>> =
+            Subset::try_from_val(f2).expect("p2");
+
+        let ref_l1: &Subset<IsNonEmpty, str> = Subset::try_from_ref("en-US").expect("non-empty");
+        let ref_l2: &Subset<P1, Subset<IsNonEmpty, str>> =
+            Subset::try_from_ref(ref_l1).expect("p1");
+
+        let b_str: &str = f3.borrow();
+        let b_l1: &Subset<IsNonEmpty, str> = f3.borrow();
+        let b_l2: &Subset<P1, Subset<IsNonEmpty, str>> = f3.borrow();
+        assert_eq!(b_str, "en-US");
+        assert_eq!(b_l1.as_base(), "en-US");
+        assert_eq!(b_l2.as_base(), "en-US");
+
+        // Zero-allocation heterogeneous lookup in std `BTreeSet` and pure observation view `BTreeSetView::contains`.
+        let mut set3 = BTreeSet::new();
+        set3.insert(f3);
+        assert!(set3.contains("en-US"));
+        assert!(set3.contains(ref_l1));
+        assert!(set3.contains(ref_l2));
+        #[cfg(feature = "alloc")]
+        {
+            assert!(set3.view().contains("en-US"));
+            assert!(set3.view().contains(ref_l1));
+            assert!(set3.view().contains(ref_l2));
+        }
+
+        // Two-layer nested refined borrowing for `CStr`.
+        let c1: Subset<IsNonEmpty, &CStr> = Subset::try_from_val(c"tag").expect("non-empty");
+        let c2: Subset<P1, Subset<IsNonEmpty, &CStr>> = Subset::try_from_val(c1).expect("p1");
+        let c_ref1: &Subset<IsNonEmpty, CStr> = Subset::try_from_ref(c"tag").expect("non-empty");
+        let c_ref2: &Subset<P1, Subset<IsNonEmpty, CStr>> =
+            Subset::try_from_ref(c_ref1).expect("p1");
+        let c_b1: &Subset<IsNonEmpty, CStr> = c2.borrow();
+        let c_b2: &Subset<P1, Subset<IsNonEmpty, CStr>> = c2.borrow();
+        assert_eq!(c_b1.as_base(), c"tag");
+        assert_eq!(c_b2.as_base(), c"tag");
+        let mut cset = BTreeSet::new();
+        cset.insert(c2);
+        assert!(cset.contains(c_ref1));
+        assert!(cset.contains(c_ref2));
+
+        // Slices of elements lacking `PureEq` and `HasView` (e.g., domain structs containing floats) still borrow `&Subset<P, [Point]>` at zero cost.
+        let pts = [RawPoint(1.5, 10), RawPoint(2.5, 20)];
+        let sub_pts_ref: Subset<IsNonEmpty, &[RawPoint]> =
+            Subset::try_from_val(&pts[..]).expect("non-empty");
+        let borrowed_sub_slice: &Subset<IsNonEmpty, [RawPoint]> = sub_pts_ref.borrow();
+        assert_eq!(borrowed_sub_slice.as_base().len(), 2);
+        assert_eq!(borrowed_sub_slice.as_base()[1].1, 20);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn std_os_str_and_path_nested_dst_subset_borrow_work() {
+        use core::borrow::Borrow;
+        use std::collections::HashSet;
+        use std::ffi::OsStr;
+        use std::path::{Path, PathBuf};
+
+        let mut hset = HashSet::new();
+        let h1: Subset<IsNonEmpty, String> =
+            Subset::try_from_val(String::from("zh-CN")).expect("non-empty");
+        hset.insert(h1);
+        let zh_ref: &Subset<IsNonEmpty, str> = Subset::try_from_ref("zh-CN").expect("ne");
+        assert!(hset.contains("zh-CN"));
+        assert!(hset.contains(zh_ref));
+        assert!(hset.view().contains(zh_ref));
+
+        let os1: Subset<IsNonEmpty, &OsStr> =
+            Subset::try_from_val(OsStr::new("ok")).expect("non-empty");
+        let os2: Subset<P1, Subset<IsNonEmpty, &OsStr>> = Subset::try_from_val(os1).expect("p1");
+        let os_ref1: &Subset<IsNonEmpty, OsStr> =
+            Subset::try_from_ref(OsStr::new("ok")).expect("ne");
+        let os_ref2: &Subset<P1, Subset<IsNonEmpty, OsStr>> =
+            Subset::try_from_ref(os_ref1).expect("p1");
+        let os_b1: &Subset<IsNonEmpty, OsStr> = os2.borrow();
+        let os_b2: &Subset<P1, Subset<IsNonEmpty, OsStr>> = os2.borrow();
+        assert_eq!(os_b1.as_base(), OsStr::new("ok"));
+        assert_eq!(os_b2.as_base(), OsStr::new("ok"));
+        let mut os_hset = HashSet::new();
+        os_hset.insert(os2);
+        assert!(os_hset.contains(os_ref1));
+        assert!(os_hset.contains(os_ref2));
+
+        // Single- and two-layer refined `Borrow<Path>` / `Borrow<Subset<..., Path>>` for `Path` (weak equality, without `PureEq`).
+        let p1: Subset<P1, PathBuf> = Subset::try_from_val(PathBuf::from("/tmp/fy")).expect("ok");
+        let p2: Subset<P2, Subset<P1, PathBuf>> = Subset::try_from_val(p1).expect("ok");
+        let raw_p: &Path = p2.borrow();
+        let sub_p1: &Subset<P1, Path> = p2.borrow();
+        let sub_p2: &Subset<P2, Subset<P1, Path>> = p2.borrow();
+        assert_eq!(raw_p, Path::new("/tmp/fy"));
+        assert_eq!(sub_p1.as_base(), Path::new("/tmp/fy"));
+        assert_eq!(sub_p2.as_base(), Path::new("/tmp/fy"));
+    }
 }

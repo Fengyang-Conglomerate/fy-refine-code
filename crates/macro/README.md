@@ -6,8 +6,8 @@
 [![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
-[![Proc Macro](https://img.shields.io/badge/crate-proc--macro-blueviolet)](#derive-macros)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![Proc Macro](https://img.shields.io/badge/crate-proc--macro-blueviolet)](https://docs.rs/fy-refine-macro)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-MIT)
 
 Procedural derive macro crate for [`fy-refine`](https://crates.io/crates/fy-refine) (source at [Fengyang-Conglomerate/fy-refine-code](https://github.com/Fengyang-Conglomerate/fy-refine-code)), providing pure observation views, field projections, compile-time exhaustive enum matching, and purity contracts with zero handwritten `unsafe`.
 
@@ -28,7 +28,7 @@ Procedural derive macro crate for [`fy-refine`](https://crates.io/crates/fy-refi
 
 | Scope | Attribute | Description |
 | :--- | :--- | :--- |
-| Container | `crate = path` / `view = Name` / `module = mod_name` / `no_by_val` | Customize crate path, view type name, projection module name, or skip by-value enum extraction/injection |
+| Container | `crate = path` / `view = Name` / `module = mod_name` / `no_by_val` / `cross_carrier` | Customize crate path, view type name, projection module name, skip by-value enum protocols, or enable cross-carrier generic comparisons |
 | Field / Variant | `opaque` | Isolate interior-mutable fields (e.g., `Cell`) or variant payloads outside the view firewall |
 
 ## Quick Example
@@ -55,4 +55,4 @@ assert_eq!(*port::Number::call(&p), 443);
 
 ## License
 
-Dual-licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+Dual-licensed under either of [Apache-2.0](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-APACHE) or [MIT](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-MIT), at your option.

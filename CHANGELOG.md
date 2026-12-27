@@ -4,6 +4,35 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 All notable changes to the `fy-refine` workspace (`fy-refine`, `fy-refine-core`, `fy-refine-macro`) are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-27
+
+### Breaking Changes (SemVer)
+
+- **Value/Reference Symmetry for ASCII Byte & `char` Classification Aliases**: Added `ByRef` uniformly to the atomic range/equality leaves across all 22 white-box interval classification aliases in `func::ascii::IsAscii*` and `func::char::IsAscii*Char` (with `StartsWithByte` / `EndsWithByte` updated to reuse `FirstByte` / `LastByte` and `EqByte`), natively supporting both by-value `u8`/`char` (enabling `Then<ToAsciiLowercase, IsAsciiLowercase>`, `AllChars<IsAsciiAlphanumericChar>`, and `Then<FirstChar, IsSomeAnd<IsAsciiDigitChar>>` directly) and shared references `&u8`/`&char`/`&Subset`, while preserving full `Not<...>` and exact proof decomposition.
+- **Stable Declaration-Index Enum `PureHash`**: Changed `#[derive(PureHash)]` for multi-variant enums to hash the variant declaration index (`usize`, aligned with `PureOrd` declaration order) instead of `core::mem::discriminant`, eliminating hash discriminant mismatches across different carrier monomorphizations (such as `Entry<String>` vs `Entry<&str>`).
+
+### Added
+
+- **Generic Blanket `Borrow` Coverage & Zero-Recheck `ToOwned` / `Cow` Ecosystem**:
+  - Refactored `Borrow` / `PureBorrow` implementations from `Subset<P, T>` to `str`, `CStr`, `OsStr`, `Path`, and `[Elem]` (anchored through an internal sealed slice-equivalence root view to prevent `Ord`/`Hash` contract breaches) into generic blanket implementations for sized carriers, automatically covering all standard-library containers, custom `no_std` stack string/slice carriers, and arbitrarily nested `Subset` layers;
+  - Added `Borrow` / `PureBorrow` into refined DST views `Subset<P, str/[Elem]/CStr/OsStr/Path>` as well as 2-layer and 3+-layer nested refined DSTs (without requiring `Elem: PureEq` or `Elem: HasView`, fully supporting non-`Eq` domain slices and weakly equivalent `Path`);
+  - Added `Subset::to_owned_subset(&self)` under the `alloc` feature, and implemented zero-recheck, strong-exception-safe `ToOwned` (reusing buffer capacity in place with zero allocations when sufficient, or atomically replacing otherwise) and `PureToOwned` for single- and two-layer refined `str` / `[T]` / `CStr` / `OsStr` / `Path`, unlocking `Cow<'_, Subset<P, ...>>` end to end.
+- **White-Box Stream Chunking, Counting & String-Splitting Primitives**:
+  - Added the zero-heap-allocation lookahead grouping/chunking stream combinator `IterSplitBefore<P>` (along with `SplitBeforeIter` / `SplitBeforeChunkIter`, implementing both `PureIter` and `PureIterClone`), plus `IterCountEq<N>`..`IterCountGe<N>` and symmetric four-state intervals `IterCountInRange{Closed,Open}{Closed,Open}<LO, HI>`;
+  - Added value- and reference-compatible constant comparison aliases `EqByte<B>` / `NeByte<B>` / `EqChar<C>` / `NeChar<C>`;
+  - Added `O(1)` first/last byte and char observers `FirstByte` / `LastByte` / `FirstChar` / `LastChar`, `StartsWithChar<C>` / `EndsWithChar<C>`, `O(1)` boundary-whitespace aliases `IsTrimmed` (Unicode) and `IsAsciiTrimmed` (ASCII, compatible with `[u8]`), and single-pass single-split combinators `SplitOnceByte<SEP>` / `RSplitOnceByte<SEP>` / `SplitOnceChar<SEP>` / `RSplitOnceChar<SEP>`.
+- **Reverse Statically Bounds-Checked Indexing & Branch-Free Non-Empty Slice Access**:
+  - Added `IndexFromEnd<const I: usize>` and the trailing-element alias `IndexLast` (covering fixed-size arrays `ArrayView` and monotonically unlocking `IndexFromEnd<0>` on `HasNonEmptySlice` / `HasNonEmptyDeque`);
+  - Introduced the sealed transparent contiguous-slice carrier marker `RawSliceCarrier` and non-empty contiguous slice/array witness `HasNonEmptyRawSlice`, providing branch-free `Subset::first_inner` / `last_inner` / `split_first_inner` / `split_last_inner` on non-empty slice, `Vec`, and array subsets without requiring `Elem: HasView`, while preserving field privacy on custom wrapper structs.
+- **Facade Root Exports, Compile-Time Constant Macros & Cross-Carrier Generic Comparison Derives**:
+  - Re-exported the `PureClone`, `PureDrop`, `PureEq`, `PureOrd`, and `PureHash` traits directly at the `fy-refine` facade root, coexisting with the same-named derive macros in orthogonal namespaces;
+  - Added one-line declarative macros `define_const_str!` and `define_const_val!` (exported from `fy-refine-core`, `func::constant`, the `fy-refine` root, and `prelude`, forwarding `#[cfg(...)]` attributes natively and rejecting empty invocations at compile time);
+  - Added the container-level `#[refine(cross_carrier)]` attribute for `#[derive(PureEq, PureOrd)]`, automatically generating cross-carrier `BaseEq` / `PartialEq` / `BaseOrd` / `PartialOrd` for generic wrapper structs and enums (supporting associated type projections, default generic parameters, raw-identifier type parameters, invariant lifetime fields, ignoring `#[refine(opaque)]` fields, and preserving same-type `Eq` / `Ord`).
+
+### Changed
+
+- **Package Metadata & Documentation Consistency**: Added `documentation = "https://docs.rs/<crate>"` manifest metadata across all three workspace crates; switched README license links and badge targets to absolute URLs (compatible with `crates.io` and `docs.rs` rendering); clarified `fy-refine`'s `alloc` entry in the feature matrix (`Optional (via std)`); and documented five engineering patterns and idioms in both the root README and facade crate docs.
+
 ## [0.2.2] - 2026-12-26
 
 ### Changed

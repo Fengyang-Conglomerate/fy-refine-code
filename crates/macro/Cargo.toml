@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/fy-refine-macro"
 keywords = ["refinement", "types", "verification", "proc-macro"]
 categories = ["data-structures", "rust-patterns", "development-tools::procedural-macro-helpers"]
 readme = "README.md"
@@ -19,7 +20,7 @@ quote = "1.0.35"
 syn = { version = "3.0", default-features = false, features = ["derive", "parsing", "printing", "clone-impls", "proc-macro", "visit", "visit-mut"] }
 
 [dev-dependencies]
-fy-refine-core = { version = "0.2.2", path = "../core", features = ["std"] }
+fy-refine-core = { version = "0.3.0", path = "../core", features = ["std"] }
 
 [lints]
 workspace = true

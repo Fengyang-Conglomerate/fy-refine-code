@@ -12,7 +12,8 @@
 //!    - [`IterMap<F>`], [`IterFilter<P>`], [`IterTake<N>`], [`IterSkip<N>`], [`IterTakeWhile<P>`], [`IterSkipWhile<P>`], [`IterEnumerate`];
 //!    - [`IterWindows2`] (adjacent pairs `(e_i, e_{i+1})`; empty stream when length `< 2`);
 //!    - [`IterPairs`] (all ordered pairs `(e_i, e_j)` for `i < j`; zero-allocation `no_std` uniqueness checks; empty stream when length `< 2`);
-//!    - [`IterZip`] (lockstep pairing of two streams `(L, R) -> ZipIter<L, R>`).
+//!    - [`IterZip`] (lockstep pairing of two streams `(L, R) -> ZipIter<L, R>`);
+//!    - [`IterSplitBefore<P>`] (lookahead chunking before boundary elements satisfying `P`, yielding non-empty sub-streams with zero heap allocation).
 //! 3. **Terminal consumers (pure iterator -> value / boolean predicate)**:
 //!    - **[`IterAll<P>`] ↔ [`IterAny<Not<P>>`]**: strict De Morgan dual (`!(∀x. P(x)) == ∃x. !P(x)`).
 //!      - **Be mindful of vacuous truth / falsehood**: on an empty stream, [`IterAll<P>`] always returns `true` (vacuously true, no counterexample) and [`IterAny<P>`] always returns `false` (vacuously false, no witness);
@@ -22,17 +23,23 @@
 //!    - [`IterCount`], [`IterFirst`], [`IterLast`], [`IterNth<N>`], [`IterFold<Init, Step>`].
 //! 4. **Common transparent combinator aliases (zero duplicated logic)**:
 //!    - [`AllElems<P>`] / [`AnyElem<P>`], [`AllBytes<P>`] / [`AnyByte<P>`], [`AllChars<P>`] / [`AnyChar<P>`];
+//!    - [`IterCountEq<N>`]..[`IterCountGe<N>`] and symmetric four-way count ranges [`IterCountInRangeClosedClosed<LO, HI>`]..[`IterCountInRangeOpenClosed<LO, HI>`];
 //!    - [`IterAllDistinct<EqPred>`], [`IterIsSortedBy<OrdPred>`], [`AllElemsDistinct<EqPred>`], [`IsElemsSortedBy<OrdPred>`].
 
 use core::fmt;
 
 use crate::Invariant;
-use crate::func::wire::single::Then;
+use crate::func::cmp::{
+    EqConst, GeConst, GtConst, InRangeClosedClosed, InRangeClosedOpen, InRangeOpenClosed,
+    InRangeOpenOpen, LeConst, LtConst, NeConst,
+};
+use crate::func::constant::{Const, Usize};
+use crate::func::wire::single::{ByRef, Then};
 use crate::pure::func::PureFunc;
 use crate::pure::iter::{
     BaseIterBytes, BaseIterChars, BaseIterElems, BaseSplitByte, BaseSplitChar, EnumerateIter,
-    FilterIter, MapIter, PairsIter, PureIter, PureIterClone, SkipIter, SkipWhileIter, TakeIter,
-    TakeWhileIter, Windows2Iter, ZipIter,
+    FilterIter, MapIter, PairsIter, PureIter, PureIterClone, SkipIter, SkipWhileIter,
+    SplitBeforeIter, TakeIter, TakeWhileIter, Windows2Iter, ZipIter,
 };
 use crate::pure::pred::{HasNot, Not, Pred};
 use crate::pure::ty::{HasBase, PureClone, PureDrop};
@@ -349,6 +356,32 @@ where
     }
 }
 
+/// Lookahead chunking adapter operator: `It -> SplitBeforeIter<It, P>` (starts a new non-empty sub-stream before each element satisfying `P`; empty input yields an empty stream).
+///
+/// Ideal for zero-allocation `no_std` validation of structured subtag sequences grouped by key headers (e.g., splitting key-value runs on 2-byte keys before validating each chunk's length and values).
+pub struct IterSplitBefore<P>(Invariant<P>);
+
+impl<P> fmt::Debug for IterSplitBefore<P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("IterSplitBefore")
+    }
+}
+
+// SAFETY: `It: PureIterClone` and `It::Item: PureClone` guarantee finite, deterministic, zero-allocation lazy chunking.
+unsafe impl<It, P> PureFunc<It> for IterSplitBefore<P>
+where
+    It: PureIterClone,
+    It::Item: PureClone,
+    P: PureFunc<It::Item, Output = bool>,
+{
+    type Output = SplitBeforeIter<It, P>;
+
+    #[inline]
+    fn call(input: It) -> Self::Output {
+        SplitBeforeIter::new(input)
+    }
+}
+
 // ============================================================================
 // 3. Terminal consumer operators (vacuous truth of `IterAll`, vacuous falsehood of `IterAny`, and De Morgan duality)
 // ============================================================================
@@ -623,6 +656,32 @@ pub type AllElemsDistinct<EqPred> = Then<Elems, IterAllDistinct<EqPred>>;
 
 /// Container ordering predicate alias under a binary relation `OrdPred` (vacuously `true` when length `< 2`).
 pub type IsElemsSortedBy<OrdPred> = Then<Elems, IterIsSortedBy<OrdPred>>;
+
+/// Stream element-count equality predicate alias: `count == N` (negation: [`IterCountNe<N>`]).
+pub type IterCountEq<const N: usize> = Then<IterCount, ByRef<EqConst<Const<Usize<N>>>>>;
+/// Stream element-count inequality predicate alias: `count != N` (negation: [`IterCountEq<N>`]).
+pub type IterCountNe<const N: usize> = Then<IterCount, ByRef<NeConst<Const<Usize<N>>>>>;
+/// Stream element-count strict less-than predicate alias: `count < N` (negation: [`IterCountGe<N>`]).
+pub type IterCountLt<const N: usize> = Then<IterCount, ByRef<LtConst<Const<Usize<N>>>>>;
+/// Stream element-count less-than-or-equal predicate alias: `count <= N` (negation: [`IterCountGt<N>`]).
+pub type IterCountLe<const N: usize> = Then<IterCount, ByRef<LeConst<Const<Usize<N>>>>>;
+/// Stream element-count strict greater-than predicate alias: `count > N` (negation: [`IterCountLe<N>`]).
+pub type IterCountGt<const N: usize> = Then<IterCount, ByRef<GtConst<Const<Usize<N>>>>>;
+/// Stream element-count greater-than-or-equal predicate alias: `count >= N` (negation: [`IterCountLt<N>`]).
+pub type IterCountGe<const N: usize> = Then<IterCount, ByRef<GeConst<Const<Usize<N>>>>>;
+
+/// Stream element-count closed-interval predicate alias: `LO <= count <= HI` (`[LO, HI]`; degenerate empty ranges such as `LO > HI` always return `false`; underlying [`IterCount`] saturates at `usize::MAX` on extremely long streams).
+pub type IterCountInRangeClosedClosed<const LO: usize, const HI: usize> =
+    Then<IterCount, ByRef<InRangeClosedClosed<Const<Usize<LO>>, Const<Usize<HI>>>>>;
+/// Stream element-count open-interval predicate alias: `LO < count < HI` (`(LO, HI)`; degenerate empty ranges such as `LO + 1 >= HI` always return `false`).
+pub type IterCountInRangeOpenOpen<const LO: usize, const HI: usize> =
+    Then<IterCount, ByRef<InRangeOpenOpen<Const<Usize<LO>>, Const<Usize<HI>>>>>;
+/// Stream element-count half-open `[LO, HI)` predicate alias: `LO <= count < HI` (degenerate empty ranges such as `LO >= HI` always return `false`).
+pub type IterCountInRangeClosedOpen<const LO: usize, const HI: usize> =
+    Then<IterCount, ByRef<InRangeClosedOpen<Const<Usize<LO>>, Const<Usize<HI>>>>>;
+/// Stream element-count half-open `(LO, HI]` predicate alias: `LO < count <= HI` (degenerate empty ranges such as `LO >= HI` always return `false`).
+pub type IterCountInRangeOpenClosed<const LO: usize, const HI: usize> =
+    Then<IterCount, ByRef<InRangeOpenClosed<Const<Usize<LO>>, Const<Usize<HI>>>>>;
 
 #[cfg(test)]
 mod tests {
@@ -934,5 +993,172 @@ mod tests {
         assert!(AllElems::<Then<Proj<0>, Gt0>>::call(
             &BTreeMap::<i32, i32>::new()
         ));
+    }
+
+    #[test]
+    fn iter_split_before_and_iter_count_aliases_express_uts35_whitebox() {
+        use crate::func::ascii::{EqIgnoreAsciiCaseConst, IsAsciiAlphabetic, IsAsciiAlphanumeric};
+        use crate::func::constant::ConstVal;
+        use crate::func::len::LenEq;
+        use crate::func::logic::OrFork;
+        use crate::func::slice::SplitFirst;
+
+        use super::{
+            IterCountEq, IterCountGe, IterCountGt, IterCountInRangeClosedClosed,
+            IterCountInRangeClosedOpen, IterCountInRangeOpenClosed, IterCountInRangeOpenOpen,
+            IterCountLe, IterCountLt, IterCountNe, IterSplitBefore,
+        };
+
+        struct StrTrue;
+        impl ConstVal for StrTrue {
+            type Value = &'static str;
+            const VAL: &'static str = "true";
+        }
+        type IsUKey = AndFork<
+            LenEq<2>,
+            Then<
+                SplitFirst,
+                IsSomeAnd<
+                    AndFork<
+                        Then<Proj<0>, IsAsciiAlphanumeric>,
+                        Then<Proj<1>, AllBytes<IsAsciiAlphabetic>>,
+                    >,
+                >,
+            >,
+        >;
+        type ChunkNotRedundantTrue = OrFork<
+            IterCountNe<2>,
+            Then<IterNth<1>, IsSomeAnd<Not<EqIgnoreAsciiCaseConst<Const<StrTrue>>>>>,
+        >;
+        type ValidCanonicalUExt = Then<
+            SplitByte<b'-'>,
+            Then<
+                IterSkip<1>,
+                Then<
+                    IterSkipWhile<Not<IsUKey>>,
+                    Then<IterSplitBefore<IsUKey>, IterAll<ChunkNotRedundantTrue>>,
+                >,
+            >,
+        >;
+
+        // 1. `IterCount*` comparison and four-way range aliases + dual negation checks
+        let _: fn(Not<IterCountEq<2>>) -> IterCountNe<2> = |x| x;
+        let _: fn(Not<IterCountLt<2>>) -> IterCountGe<2> = |x| x;
+        let _: fn(Not<IterCountLe<2>>) -> IterCountGt<2> = |x| x;
+
+        let arr3 = [1_u8, 2, 3];
+        assert!(Then::<Elems, IterCountEq<3>>::call(&arr3));
+        assert!(Then::<Elems, IterCountNe<2>>::call(&arr3));
+        assert!(Then::<Elems, IterCountLt<4>>::call(&arr3));
+        assert!(Then::<Elems, IterCountLe<3>>::call(&arr3));
+        assert!(Then::<Elems, IterCountGt<2>>::call(&arr3));
+        assert!(Then::<Elems, IterCountGe<3>>::call(&arr3));
+        assert!(Then::<Elems, IterCountInRangeClosedClosed<2, 3>>::call(
+            &arr3
+        ));
+        assert!(!Then::<Elems, IterCountInRangeOpenOpen<2, 3>>::call(&arr3));
+        assert!(Then::<Elems, IterCountInRangeOpenOpen<2, 4>>::call(&arr3));
+        assert!(Then::<Elems, IterCountInRangeClosedOpen<3, 4>>::call(&arr3));
+        assert!(!Then::<Elems, IterCountInRangeClosedOpen<2, 3>>::call(
+            &arr3
+        ));
+        assert!(Then::<Elems, IterCountInRangeOpenClosed<2, 3>>::call(&arr3));
+        assert!(!Then::<Elems, IterCountInRangeOpenClosed<3, 4>>::call(
+            &arr3
+        ));
+
+        // 2. Real-world UTS #35 `-u-` canonical extension expressed white-box:
+        //    skip leading attributes, chunk by 2-byte keys (alnum + alpha), reject redundant 2-subtag key-value pairs ending in `"true"`,
+        //    while accepting 3-subtag `["kn", "true", "foo"]` and valueless single keys `["kb"]`!
+        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-attr1-ca-gregory-kb").is_ok());
+        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-kn-true-foo").is_ok());
+        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-attr1-attr2").is_ok());
+        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-kf-true").is_err());
+        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-ca-gregory-kf-TRUE").is_err());
+    }
+
+    #[test]
+    fn iter_split_before_boundary_clone_and_debug_cases_work() {
+        use crate::pure::iter::PureIter;
+
+        use super::{IterCountEq, IterSplitBefore};
+
+        let empty_slice: &[i32] = &[];
+        let mut empty_chunks = IterSplitBefore::<IsEven>::call(Elems::call(empty_slice));
+        assert!(empty_chunks.next().is_none());
+        assert!(empty_chunks.next().is_none());
+
+        assert_eq!(
+            Then::<Elems, Then<IterSplitBefore<IsEven>, IterCount>>::call(&[1_i32]),
+            1
+        );
+        assert_eq!(
+            Then::<Elems, Then<IterSplitBefore<IsEven>, IterCount>>::call(&[2_i32]),
+            1
+        );
+        // When the first element already matches `P`, never yield a leading empty chunk: `[2, 1, 4, 3]` -> `[2, 1]`, `[4, 3]`
+        assert_eq!(
+            Then::<Elems, Then<IterSplitBefore<IsEven>, IterCount>>::call(&[2_i32, 1, 4, 3]),
+            2
+        );
+        // All-matching stream: `[2, 4, 6]` -> 3 singleton chunks
+        assert_eq!(
+            Then::<Elems, Then<IterSplitBefore<IsEven>, IterCount>>::call(&[2_i32, 4, 6]),
+            3
+        );
+        assert!(Then::<
+            Elems,
+            Then<IterSplitBefore<IsEven>, IterAll<IterCountEq<1>>>,
+        >::call(&[2_i32, 4, 6]));
+
+        let no_match = [1_i32, 3, 5];
+        assert_eq!(
+            Then::<Elems, Then<IterSplitBefore<IsEven>, IterCount>>::call(&no_match),
+            1
+        );
+
+        let mixed = [1_i32, 3, 2, 5, 4, 6, 7];
+        let mut chunks_mid = IterSplitBefore::<IsEven>::call(Elems::call(&mixed));
+        let mut first_ch = chunks_mid.next().expect("chunk 0");
+        assert_eq!(first_ch.next(), Some(&1));
+        let mut first_ch_clone = first_ch.clone();
+        assert_eq!(first_ch.next(), Some(&3));
+        assert_eq!(first_ch.next(), None);
+        assert_eq!(first_ch_clone.next(), Some(&3));
+        assert_eq!(first_ch_clone.next(), None);
+
+        let mut chunks_after_one = chunks_mid.clone();
+        let mut rem_lens_a = [0_usize; 3];
+        let mut rem_lens_b = [0_usize; 3];
+        for i in 0..3 {
+            let ch_a = chunks_mid.next().expect("chunk a");
+            let ch_b = chunks_after_one.next().expect("chunk b");
+            rem_lens_a[i] = IterCount::call(ch_a);
+            rem_lens_b[i] = IterCount::call(ch_b);
+        }
+        assert!(chunks_mid.next().is_none());
+        assert!(chunks_after_one.next().is_none());
+        assert_eq!(rem_lens_a, [2, 1, 2]);
+        assert_eq!(rem_lens_b, [2, 1, 2]);
+
+        assert!(Then::<
+            Elems,
+            Then<IterSplitBefore<IsEven>, IterAll<IterAllDistinct<EqRef>>>,
+        >::call(&mixed));
+        assert!(Then::<
+            Elems,
+            Then<IterSplitBefore<IsEven>, IterAll<IterIsSortedBy<LtRef>>>,
+        >::call(&[1_i32, 3, 2, 5, 6, 7]));
+        #[cfg(feature = "alloc")]
+        {
+            let dbg_outer = alloc::format!(
+                "{:?}",
+                IterSplitBefore::<IsEven>::call(Elems::call(&[2_i32, 3]))
+            );
+            assert!(dbg_outer.contains("SplitBeforeIter"));
+            let mut it_dbg = IterSplitBefore::<IsEven>::call(Elems::call(&[2_i32, 3]));
+            let ch_dbg = it_dbg.next().expect("chunk");
+            assert!(alloc::format!("{ch_dbg:?}").contains("SplitBeforeChunkIter"));
+        }
     }
 }

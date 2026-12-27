@@ -1,6 +1,6 @@
 # fy-refine
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/README.zh-CN.md)
 
 [![Crates.io](https://img.shields.io/crates/v/fy-refine.svg)](https://crates.io/crates/fy-refine)
 [![docs.rs](https://img.shields.io/docsrs/fy-refine)](https://docs.rs/fy-refine)
@@ -8,8 +8,8 @@ English | [简体中文](README.zh-CN.md)
 [![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
-[![no_std](https://img.shields.io/badge/no__std-supported-brightgreen)](#feature-matrix)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![no_std](https://img.shields.io/badge/no__std-supported-brightgreen)](https://docs.rs/fy-refine)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-MIT)
 [![GitHub Stars](https://img.shields.io/github/stars/Fengyang-Conglomerate/fy-refine-code?style=flat&logo=github)](https://github.com/Fengyang-Conglomerate/fy-refine-code)
 
 **Validate once at the system boundary and encode invariant proofs directly in the type system; inside business logic, replace redundant checks, defensive `unwrap()` calls, and handwritten `unsafe` with zero-cost `#[repr(transparent)]` static guarantees.**
@@ -20,15 +20,15 @@ English | [简体中文](README.zh-CN.md)
 
 ### 1. Dual-Axis Orthogonal Peeling × Pure Observation View Firewall
 
-![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/dual-axis-firewall.svg)
+![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/dual-axis-firewall.svg)
 
 ### 2. Lossless Bidirectional Exact Proof Flow
 
-![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/exact-proof-flow.svg)
+![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/exact-proof-flow.svg)
 
 ### 3. Three-Tier Canonical Float Lattice & Infinite Monotonic Inheritance
 
-![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.2.2/assets/float-lattice.svg)
+![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/float-lattice.svg)
 
 ---
 
@@ -36,12 +36,12 @@ English | [简体中文](README.zh-CN.md)
 
 | Dimension | Core Primitives / Macros | Key Static Guarantees |
 | :--- | :--- | :--- |
-| **Transparent Refined Carrier** | `Subset<P, T>`, `try_from_{val,ref,mut}`, `try_prove_{val,ref,mut}`, `promise_*` | `#[repr(transparent)]`, DST support (`str`/`[T]`), no `Deref` decay, blocks implicit `Unsize` and predicate covariance |
+| **Transparent Refined Carrier** | `Subset<P, T>`, `try_from_{val,ref,mut}`, `try_prove_{val,ref,mut}`, `promise_*`, `to_owned_subset`, `{first,last}_inner` | `#[repr(transparent)]`, DST support (`str`/`[T]`) with zero-recheck `ToOwned` / `Cow`, generic `Borrow`, no `Deref` decay, blocks implicit `Unsize` and predicate covariance |
 | **Dual-Layer Purity Contracts** | `Base{Func,Eq,Ord,Hash}` × `Pure{Func,Eq,Ord,Hash,Drop,Clone,Borrow,ToOwned}` | Overcomes non-`#[fundamental]` orphan rules with built-in exact `12×12` cross-base integer comparison |
-| **Ranges & Char Classification** | `InRange{Closed,Open}{Closed,Open}`, `LenInRange*`, `IsAscii*`, `No{Ascii,Unicode}{Upper,Lower}case` | Symmetric four-state open/closed intervals, white-box ASCII classification, exact logical negation |
-| **Dependent Refinement & Exhaustive Match** | `AndThen`, `RefineIf`, `Match` / `MatchOnly` / `MatchExcept`, `Index<I>`, `UnwrapVariant` | Prerequisite proofs unlock branch-free access; order-independent enum matching proved exhaustive at compile time |
-| **Zero-Allocation Pure Streams** | `Elems` / `Bytes` / `Chars` / `SplitByte` / `SplitChar` + `Iter{All,Any,Filter,Map,AllDistinct,IsSortedBy,...}` | Pure `no_std` with zero heap allocation; express nested grammars and uniqueness rules with zero handwritten `unsafe` |
-| **Flat Macros & Derive Macros** | `and_fork!`, `or_fork!`, `then!`, `and_then!`; `#[derive(PureView, PureDrop, PureClone, PureEq, PureOrd, PureHash)]` | Zero wrapper types with native exact proofs; derive macros isolate interior mutability via `#[refine(opaque)]` |
+| **Ranges & Char Classification** | `InRange{Closed,Open}{Closed,Open}`, `LenInRange*`, `IsAscii*`, `Eq{Byte,Char}`, `Is{Ascii,}Trimmed`, `No{Ascii,Unicode}{Upper,Lower}case` | Symmetric four-state open/closed intervals, white-box value/reference-compatible ASCII byte/char classification, `O(1)` boundary whitespace checks, and exact logical negation |
+| **Dependent Refinement & Exhaustive Match** | `AndThen`, `RefineIf`, `Match` / `MatchOnly` / `MatchExcept`, `Index<I>`, `IndexFromEnd<I>`, `IndexLast`, `UnwrapVariant` | Prerequisite proofs unlock forward/reverse branch-free access; order-independent enum matching proved exhaustive at compile time |
+| **Zero-Allocation Pure Streams & Splitting** | `Elems` / `Bytes` / `Chars` / `SplitByte` / `SplitChar` / `SplitOnce*` + `Iter{All,Any,SplitBefore,Count*,AllDistinct,IsSortedBy,...}` | Pure `no_std` with zero heap allocation; express lookahead chunked grammars and uniqueness rules with zero handwritten `unsafe` |
+| **Flat, Constant & Derive Macros** | `and_fork!`, `or_fork!`, `then!`, `and_then!`, `define_const_{str,val}!`; `#[derive(PureView, PureDrop, PureClone, PureEq, PureOrd, PureHash)]` | Zero wrapper types with native exact proofs; derive macros support `#[refine(opaque)]` and cross-carrier `#[refine(cross_carrier)]` |
 
 ---
 
@@ -142,15 +142,25 @@ assert_eq!(odd, c);
 
 ---
 
+## Engineering Patterns & Idioms
+
+1. **Two-Layer Monotonic Inheritance (`Has*View` + `Has*`)**: When defining domain subset towers (such as `CanonicalF32` → `RationalF32` → `IntegerF32` or custom language-tag hierarchies), define `HasMyView` on the canonical view side (recursively covering `Subset<P, C>`) so downstream `BaseFunc` combinators and predicates inherit monotonically, and define `HasMy` on the carrier side to expose safe extension methods so outer refined subsets automatically inherit all inner capabilities.
+2. **Paired Derives for `Copy` Types and `#[refine(opaque)]`**: `#[derive(PureClone)]` generates both standard `Clone` and `PureClone`, so write `#[derive(Copy, PureDrop, PureClone)]` on `Copy` types without duplicating `Clone`; when a type contains `#[refine(opaque)]` fields, always derive `PureEq` / `PureOrd` / `PureHash` together and never mix in standard `PartialOrd` / `Hash`, which would break equivalence congruence.
+3. **`#[derive(PureView)]` Default Module Name & `OptionView::as_view()`**: `PureView` converts struct/enum names to `snake_case` by default to generate field or variant namespaces (override via `#[refine(module = ...)]` and `#[refine(view = ...)]` if a name collides with an identifier or keyword); in low-level code reading optional field views, prefer `OptionView::as_view()` (and `ResultView::as_view()`) to safely forward inner pure observation views.
+4. **Compile-Time `const` Validation + `from_*_unchecked` Dual Checking**: When providing `const fn` constructors for literal constants, write pure `const fn` validation logic and construct at zero cost via `Subset::from_ref_unchecked` / `from_val_unchecked` after assertions succeed, while cross-checking the same test corpus against `Subset::try_from_ref` in unit tests to guarantee 100% equivalence between the compile-time validator and white-box predicate.
+5. **End-User Diagnostics via `#[serde(deserialize_with)]`**: Built-in `Subset` deserialization reports a generic refinement error; when exposing field-level user-friendly diagnostics, attach `#[serde(deserialize_with = "...")]` on the wrapper field, call `Subset::try_prove_val`, and map `CheckErr::into_branch()` into structured domain errors.
+
+---
+
 ## Installation & Feature Matrix
 
 ```toml
 # Default setup (std + macros)
 [dependencies]
-fy-refine = "0.2"
+fy-refine = "0.3"
 
 # Pure no_std + derive macros + checked serde
-# fy-refine = { version = "0.2", default-features = false, features = ["macros", "serde"] }
+# fy-refine = { version = "0.3", default-features = false, features = ["macros", "serde"] }
 ```
 
 ### Feature Matrix
@@ -158,7 +168,7 @@ fy-refine = "0.2"
 | Feature | `fy-refine` | `fy-refine-core` | Description |
 | :--- | :---: | :---: | :--- |
 | `std` | Default ✓ | Optional | Enables standard library containers (`HashMap`, `HashSet`, `Path`, `OsStr`, etc.); implies `alloc` |
-| `alloc` | via `std` | Optional | Enables heap-allocated containers (`Box`, `Vec`, `String`, `VecDeque`, `BTree*`, `Rc`, `Arc`, `Cow`) and `PureToOwned` |
+| `alloc` | Optional (via `std`) | Optional | Enables heap-allocated containers (`Box`, `Vec`, `String`, `VecDeque`, `BTree*`, `Rc`, `Arc`, `Cow`) and `PureToOwned` |
 | `serde` | Optional | Optional | Enables transparent serialization and checked deserialization for `Subset<P, T>` and borrowed DSTs (`&'de Subset<P, str>` / `[u8]`) |
 | `macros` | Default ✓ | — | Re-exports the six zero-`unsafe` derive macros from `fy-refine-macro` |
 
@@ -166,7 +176,7 @@ fy-refine = "0.2"
 
 | Crate | Path | Role |
 | :--- | :--- | :--- |
-| **`fy-refine`** | `crates/facade` | Unified facade crate (**recommended entry point**): re-exports `pure`, `subset`, `func`, `prelude`, flat macros, and optional derive macros |
+| **`fy-refine`** | `crates/facade` | Unified facade crate (**recommended entry point**): re-exports `pure`, `subset`, `func`, `prelude`, root-level purity traits, flat macros, constant macros, and optional derive macros |
 | **`fy-refine-core`** | `crates/core` | Minimal-dependency kernel (pure `no_std` by default, 0 required dependencies): carrier, view firewall, exact proofs, and white-box combinators |
 | **`fy-refine-macro`** | `crates/macro` | Procedural derive macros: `PureView` / `PureDrop` / `PureClone` / `PureEq` / `PureOrd` / `PureHash` |
 
@@ -188,4 +198,4 @@ fy-refine = "0.2"
 
 ## License
 
-Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+Dual-licensed under either [Apache-2.0](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-APACHE) or [MIT](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-MIT), at your option.

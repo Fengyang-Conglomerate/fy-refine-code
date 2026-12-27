@@ -2,7 +2,8 @@
 //! defines [`PureIter`], [`PureIterClone`], root-view-anchored source protocols
 //! ([`BaseIterElems`] / [`BaseIterBytes`] / [`BaseIterChars`] / [`BaseSplitByte`] / [`BaseSplitChar`]),
 //! and a complete set of `no_std` zero-allocation lazy stream adapters ([`MapIter`], [`FilterIter`], [`TakeIter`], [`SkipIter`],
-//! [`TakeWhileIter`], [`SkipWhileIter`], [`EnumerateIter`], [`Windows2Iter`], [`PairsIter`], [`ZipIter`]).
+//! [`TakeWhileIter`], [`SkipWhileIter`], [`EnumerateIter`], [`Windows2Iter`], [`PairsIter`], [`ZipIter`],
+//! [`SplitBeforeIter`], and [`SplitBeforeChunkIter`]).
 //!
 //! # Core Safety Defenses
 //!
@@ -765,6 +766,215 @@ where
     L: PureIterClone,
     L::Item: PureDrop,
     R: PureIterClone,
+{
+}
+
+/// A single non-empty chunk sub-iterator yielded by [`SplitBeforeIter`]: unconditionally yields the chunk's first element `head`,
+/// then continues yielding subsequent elements not satisfying `P`, permanently fusing upon encountering the next element satisfying `P` or the end of the underlying stream (without yielding the next chunk's triggering head element).
+pub struct SplitBeforeChunkIter<It: PureIter, P> {
+    head: Option<It::Item>,
+    rest: It,
+    done: bool,
+    _pred: Invariant<P>,
+}
+
+impl<It: PureIter, P> SplitBeforeChunkIter<It, P> {
+    #[inline]
+    pub(crate) const fn new(head: It::Item, rest: It) -> Self {
+        Self {
+            head: Some(head),
+            rest,
+            done: false,
+            _pred: PhantomData,
+        }
+    }
+}
+
+impl<It, P> fmt::Debug for SplitBeforeChunkIter<It, P>
+where
+    It: PureIter + fmt::Debug,
+    It::Item: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SplitBeforeChunkIter")
+            .field("head", &self.head)
+            .field("rest", &self.rest)
+            .field("done", &self.done)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<It, P> Clone for SplitBeforeChunkIter<It, P>
+where
+    It: PureIter + Clone,
+    It::Item: Clone,
+{
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            head: self.head.clone(),
+            rest: self.rest.clone(),
+            done: self.done,
+            _pred: PhantomData,
+        }
+    }
+}
+
+// SAFETY: Drops only the cached head element and the inner `PureDrop` cursor.
+unsafe impl<It: PureIter, P> PureDrop for SplitBeforeChunkIter<It, P> where It::Item: PureDrop {}
+// SAFETY: Faithfully clones the cached head element, inner cursor, and fused flag.
+unsafe impl<It: PureIter + PureClone, P> PureClone for SplitBeforeChunkIter<It, P> where
+    It::Item: PureClone
+{
+}
+
+// SAFETY: Inner `rest` is finite and terminating; yields `head` first, then safely drops any boundary element matching `P` via `PureDrop` and sets `done = true` to fuse permanently.
+unsafe impl<It, P> PureIter for SplitBeforeChunkIter<It, P>
+where
+    It: PureIter,
+    It::Item: PureClone,
+    P: PureFunc<It::Item, Output = bool>,
+{
+    type Item = It::Item;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        if let Some(first) = self.head.take() {
+            return Some(first);
+        }
+        let Some(item) = self.rest.next() else {
+            self.done = true;
+            return None;
+        };
+        if P::call(item.clone()) {
+            self.done = true;
+            return None;
+        }
+        Some(item)
+    }
+}
+
+// SAFETY: Faithfully cloning the head element, inner `PureIterClone` cursor, and fused flag yields strictly equivalent remaining chunk sequences.
+unsafe impl<It, P> PureIterClone for SplitBeforeChunkIter<It, P>
+where
+    It: PureIterClone,
+    It::Item: PureClone,
+    P: PureFunc<It::Item, Output = bool>,
+{
+}
+
+/// Zero-allocation lookahead grouping chunk iterator: splits **before** every element satisfying predicate `P` (that element becomes the head of the new chunk),
+/// partitioning the input stream into non-empty [`SplitBeforeChunkIter<It, P>`] sub-streams.
+///
+/// - An empty input stream yields an empty stream (`0` chunks);
+/// - Any non-empty prefix before the first element satisfying `P` is preserved as the first chunk;
+/// - Consecutive elements satisfying `P` each form an independent chunk of length `1`;
+/// - Complexity note: to remain pure `no_std` with zero heap allocation, each non-matching element is tested by `P` once during outer lookahead scanning and once during chunk consumption, keeping overall complexity `O(n)` linear time.
+pub struct SplitBeforeIter<It: PureIter, P> {
+    inner: It,
+    next_head: Option<It::Item>,
+    done: bool,
+    _pred: Invariant<P>,
+}
+
+impl<It: PureIterClone, P> SplitBeforeIter<It, P> {
+    #[inline]
+    pub(crate) const fn new(inner: It) -> Self {
+        Self {
+            inner,
+            next_head: None,
+            done: false,
+            _pred: PhantomData,
+        }
+    }
+}
+
+impl<It, P> fmt::Debug for SplitBeforeIter<It, P>
+where
+    It: PureIter + fmt::Debug,
+    It::Item: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SplitBeforeIter")
+            .field("inner", &self.inner)
+            .field("next_head", &self.next_head)
+            .field("done", &self.done)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<It, P> Clone for SplitBeforeIter<It, P>
+where
+    It: PureIter + Clone,
+    It::Item: Clone,
+{
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            next_head: self.next_head.clone(),
+            done: self.done,
+            _pred: PhantomData,
+        }
+    }
+}
+
+// SAFETY: Drops only the inner `PureDrop` cursor, lookahead head element, and boolean flag.
+unsafe impl<It: PureIter, P> PureDrop for SplitBeforeIter<It, P> where It::Item: PureDrop {}
+// SAFETY: Faithfully clones the inner `PureClone` cursor, lookahead head element, and boolean flag.
+unsafe impl<It: PureIter + PureClone, P> PureClone for SplitBeforeIter<It, P> where
+    It::Item: PureClone
+{
+}
+
+// SAFETY: Each call consumes at least 1 element from the finite inner stream `inner` or immediately sets `done = true` to fuse;
+// the total number of chunks never exceeds the underlying element count, using zero heap allocation and dropping skipped intermediate elements side-effect-freely via `PureDrop`.
+unsafe impl<It, P> PureIter for SplitBeforeIter<It, P>
+where
+    It: PureIterClone,
+    It::Item: PureClone,
+    P: PureFunc<It::Item, Output = bool>,
+{
+    type Item = SplitBeforeChunkIter<It, P>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        let head = if let Some(h) = self.next_head.take() {
+            h
+        } else if let Some(first) = self.inner.next() {
+            first
+        } else {
+            self.done = true;
+            return None;
+        };
+        let chunk_rest = self.inner.clone();
+        loop {
+            if let Some(item) = self.inner.next() {
+                if P::call(item.clone()) {
+                    self.next_head = Some(item);
+                    break;
+                }
+            } else {
+                self.done = true;
+                break;
+            }
+        }
+        Some(SplitBeforeChunkIter::new(head, chunk_rest))
+    }
+}
+
+// SAFETY: Cloning the inner `PureIterClone` cursor, lookahead head element, and fused flag yields strictly equivalent remaining chunk sequences.
+unsafe impl<It, P> PureIterClone for SplitBeforeIter<It, P>
+where
+    It: PureIterClone,
+    It::Item: PureClone,
+    P: PureFunc<It::Item, Output = bool>,
 {
 }
 

@@ -13,7 +13,7 @@ use crate::pure_traits::{
 };
 use crate::pure_view;
 use crate::util::{
-    GenericParamNames, child_module_vis, effective_field_vis, generics_for_view,
+    CrossGenerics, GenericParamNames, child_module_vis, effective_field_vis, generics_for_view,
     grandchild_module_vis, is_tuple_field_vis_exposed, path_contains_self_assoc,
     replace_self_in_type_with_where, resolve_module_ident, resolve_view_ident, to_snake_case_ident,
     to_upper_camel_ident, type_mentions_type_or_const_param,
@@ -537,4 +537,99 @@ fn param_finder_distinguishes_type_const_from_lifetime_only() {
     assert_eq!(names.fresh_lifetime("a").to_string(), "'a_1");
     assert_eq!(names.fresh_type_ident("T").to_string(), "T_1");
     assert_eq!(names.fresh_type_ident("N").to_string(), "N_1");
+}
+
+#[test]
+fn cross_carrier_attr_diagnostics_are_precise() {
+    let dup_cross: DeriveInput = parse_quote! {
+        #[refine(cross_carrier, cross_carrier)]
+        struct S<T> { x: T }
+    };
+    assert!(
+        ContainerAttrs::parse(&dup_cross.attrs)
+            .err()
+            .expect("duplicate cross_carrier")
+            .to_string()
+            .contains("duplicate `#[refine(cross_carrier)]`")
+    );
+
+    let non_generic_cross: DeriveInput = parse_quote! {
+        #[refine(cross_carrier)]
+        struct Plain { x: u8 }
+    };
+    assert!(
+        expand_pure_eq(&non_generic_cross)
+            .unwrap_err()
+            .to_string()
+            .contains("requires at least one type or `const` generic parameter")
+    );
+    assert!(
+        expand_pure_ord(&non_generic_cross)
+            .unwrap_err()
+            .to_string()
+            .contains("requires at least one type or `const` generic parameter")
+    );
+
+    let lifetime_only_cross: DeriveInput = parse_quote! {
+        #[refine(cross_carrier)]
+        struct Borrowed<'a> { s: &'a str }
+    };
+    assert!(
+        expand_pure_eq(&lifetime_only_cross)
+            .unwrap_err()
+            .to_string()
+            .contains("requires at least one type or `const` generic parameter")
+    );
+    assert!(
+        pure_view::expand(&non_generic_cross)
+            .unwrap_err()
+            .to_string()
+            .contains("requires at least one type or `const` generic parameter")
+    );
+}
+
+#[test]
+fn cross_generics_renames_types_consts_shares_lifetimes_and_handles_collisions() {
+    let input: DeriveInput = parse_quote! {
+        struct S<'a, 'b, T: 'a, __FyRT, const N: usize, const __FY_R_N: usize>
+        where
+            'a: 'b,
+            T: Clone,
+        {
+            a: &'a T,
+            b: [u8; N],
+        }
+    };
+    let cross = CrossGenerics::build(&input.generics);
+    let combined = cross.combined_impl_params(&input.generics, &[quote::quote!(__FyL)]);
+    let combined_str = combined.to_string();
+    assert!(combined_str.contains("'a"));
+    assert!(combined_str.contains("'b"));
+    assert!(combined_str.contains("__FyRT1"));
+    assert!(combined_str.contains("__FY_R_N_1"));
+
+    let (renamed_macro, changed) =
+        cross.rename_type(&parse_quote!(my_mac!(&'a T, [u8; N], foo::T, x.N)));
+    assert!(changed);
+    let renamed_str = renamed_macro.to_token_stream().to_string();
+    assert!(renamed_str.contains("'a"));
+    assert!(renamed_str.contains("__FyRT1"));
+    assert!(renamed_str.contains("__FY_R_N_1"));
+    assert!(renamed_str.contains("foo :: T"));
+    assert!(renamed_str.contains("x . N"));
+
+    let (_, unchanged_lit) = cross.rename_type(&parse_quote!(u32));
+    assert!(!unchanged_lit);
+    let (_, unchanged_ref) = cross.rename_type(&parse_quote!(&'a str));
+    assert!(!unchanged_ref);
+
+    let (renamed_verb, verb_changed) =
+        cross.rename_type(&Type::Verbatim(quote::quote!(Pair<'a, T, { N }>)));
+    assert!(verb_changed);
+    assert!(
+        renamed_verb
+            .to_token_stream()
+            .to_string()
+            .contains("__FyRT1")
+    );
 }

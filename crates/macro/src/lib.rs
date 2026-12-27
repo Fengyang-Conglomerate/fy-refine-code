@@ -27,7 +27,8 @@
 //! # `#[refine(...)]` Attributes
 //!
 //! - Container-level: `crate = path::to::fy_refine`, `view = CustomView`, `module = custom_mod`,
-//!   `no_by_val` (enums only);
+//!   `no_by_val` (enums only), `cross_carrier` (enables cross-carrier heterogeneous generic
+//!   comparison for `PureEq`/`PureOrd`);
 //! - Variant-level / field-level: `opaque` (isolates interior-mutable fields or variant payloads).
 //!
 //! # Quick Example
@@ -272,11 +273,26 @@ pub fn derive_pure_clone(input: TokenStream) -> TokenStream {
 /// custom struct or enum paired with [`PureView`] (automatically ignoring `#[refine(opaque)]`
 /// fields).
 ///
-/// **Important contract warning**: if a type has `#[refine(opaque)]` fields or variants, **never
-/// mix `#[derive(PureEq)]` with standard library `#[derive(PartialOrd, Ord, Hash)]`** — the
-/// standard derives do not ignore `opaque` fields, which can cause `a == b` while `a < b` or
-/// `hash(a) != hash(b)`, silently breaking `BTreeSet` / `HashSet` / `PureBorrow` invariants.
-/// Always pair it with [`PureOrd`] and [`PureHash`] when ordering or hashing is needed.
+/// **Important contract warning**:
+/// - If a type has `#[refine(opaque)]` fields or variants, **never mix `#[derive(PureEq)]` with
+///   standard library `#[derive(PartialOrd, Ord, Hash)]`** — the standard derives do not ignore
+///   `opaque` fields, which can cause `a == b` while `a < b` or `hash(a) != hash(b)`, silently
+///   breaking `BTreeSet` / `HashSet` / `PureBorrow` invariants. Always pair it with [`PureOrd`]
+///   and [`PureHash`] when ordering or hashing is needed;
+/// - When container-level `#[refine(cross_carrier)]` is enabled (requiring at least one type or
+///   `const` generic parameter), the macro keeps lifetime parameters shared and generates
+///   cross-carrier `BaseEq<View<R>, L, R>` and `PartialEq<Self<R>>` across type and `const`
+///   generic parameters:
+///   - **Never** enable `cross_carrier` on types whose generic parameters (including `opaque`
+///     phantom markers such as `PhantomData<Unit>` or `const SCALE: u32`) encode **distinct domain
+///     dimensions or unit semantics** (e.g., `Quantity<Meter>` vs. `Quantity<Second>`), as
+///     comparing across distinct semantic domains breaks the `BaseEq` contract;
+///   - Cross-carrier `S<C1> == S<C2>` does **not automatically guarantee** identical cross-carrier
+///     `Hash` byte streams (for example, `u8` and `i32` produce different hash streams despite
+///     cross-base equality); pairing with [`PureHash`] yields cross-carrier hash consistency only
+///     when every carrier field itself satisfies `Hash` congruence (such as `String` and `&str`,
+///     or `Vec<T>` and `&[T]`; multi-variant enums hash by declaration index to eliminate
+///     discriminant differences across monomorphizations).
 ///
 /// Non-`opaque` fields not certified as `PureEq` (such as primitive `f32` or lifetime-only
 /// `Cell<&'a u8>`) are rejected at compile time:
@@ -317,7 +333,9 @@ pub fn derive_pure_eq(input: TokenStream) -> TokenStream {
 /// - Enums are always ordered by variant **declaration order** (not explicit discriminant values),
 ///   strictly matching the generated standard library `Ord`;
 /// - Types with `#[refine(opaque)]` fields should pair this with [`PureEq`] (and [`PureHash`] if
-///   needed), never standard library `#[derive(PartialOrd, Ord, Hash)]`.
+///   needed), never standard library `#[derive(PartialOrd, Ord, Hash)]`;
+/// - For domain dimension and cross-carrier hashing contract boundaries when
+///   `#[refine(cross_carrier)]` is enabled, see the [`PureEq`] documentation.
 ///
 /// Missing `PureEq` (no `BaseEq`) is rejected at compile time:
 ///
@@ -340,9 +358,17 @@ pub fn derive_pure_ord(input: TokenStream) -> TokenStream {
 /// [`Hash`](core::hash::Hash) for a custom struct or enum paired with [`PureView`] (automatically
 /// ignoring `#[refine(opaque)]` fields).
 ///
-/// **Important contract warning**: types with `#[refine(opaque)]` fields that use [`PureEq`] must
-/// derive `Hash` via this macro rather than standard library `#[derive(Hash)]` when used in
-/// `HashMap` / `HashSet`, so that `Eq`/`Hash` congruence is preserved.
+/// **Important contract warning**:
+/// - Types with `#[refine(opaque)]` fields that use [`PureEq`] must derive `Hash` via this macro
+///   rather than standard library `#[derive(Hash)]` when used in `HashMap` / `HashSet`, so that
+///   `Eq`/`Hash` congruence is preserved;
+/// - Multi-variant enums hash their variant **declaration index** (`usize`, aligned with the
+///   declaration order in [`PureOrd`]), ensuring heterogeneous monomorphizations with the same
+///   logical payload (such as `Entry<String>` and `Entry<&str>`, when the carriers themselves are
+///   hash-congruent) produce identical hash byte streams;
+/// - However, some field pairs allowed by `#[refine(cross_carrier)]` (such as `u8` and `i32`) do
+///   not produce identical hash streams; before using cross-carrier types in `HashMap` /
+///   `HashSet`, verify that all compared fields satisfy `Borrow` / `PureBorrow` hash congruence.
 ///
 /// Missing `PureEq` (no `BaseEq`) is rejected at compile time:
 ///

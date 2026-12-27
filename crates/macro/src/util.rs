@@ -3,7 +3,7 @@
 //! (type/`const`/lifetime) usage detection, Peano slot-type construction, and `trivial_bounds`-free
 //! bound assembly.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{format_ident, quote};
@@ -889,13 +889,19 @@ impl<'ast> Visit<'ast> for ParamFinder<'_> {
         if node.qself.is_none()
             && node.path.leading_colon.is_none()
             && let Some(first) = node.path.segments.first()
-            && {
-                let name = strip_raw_ident(&first.ident);
-                self.params.types.contains(&name) || self.params.consts.contains(&name)
-            }
         {
-            self.found = true;
-            return;
+            let name = strip_raw_ident(&first.ident);
+            // Note: `syn` also parses bare `const` generic names in type-argument position
+            // (e.g., `Foo<N>`) as single-segment `TypePath`s.
+            let matched = if node.path.segments.len() == 1 {
+                self.params.types.contains(&name) || self.params.consts.contains(&name)
+            } else {
+                self.params.types.contains(&name)
+            };
+            if matched {
+                self.found = true;
+                return;
+            }
         }
         visit::visit_type_path(self, node);
     }
@@ -907,13 +913,17 @@ impl<'ast> Visit<'ast> for ParamFinder<'_> {
         if node.qself.is_none()
             && node.path.leading_colon.is_none()
             && let Some(first) = node.path.segments.first()
-            && {
-                let name = strip_raw_ident(&first.ident);
-                self.params.consts.contains(&name) || self.params.types.contains(&name)
-            }
         {
-            self.found = true;
-            return;
+            let name = strip_raw_ident(&first.ident);
+            let matched = if node.path.segments.len() == 1 {
+                self.params.consts.contains(&name)
+            } else {
+                self.params.types.contains(&name)
+            };
+            if matched {
+                self.found = true;
+                return;
+            }
         }
         visit::visit_expr_path(self, node);
     }
@@ -1024,7 +1034,7 @@ impl SplitBounds {
         let check_ident = params.fresh_type_ident("__FyCheck");
         let checks = &self.concrete_checks;
         quote! {
-            #[allow(dead_code, deprecated)]
+            #[allow(dead_code, deprecated, non_camel_case_types)]
             fn __fy_check_concrete_bounds #impl_generics () #resolved_where {
                 fn __fy_assert_bound<#check_ident: ?::core::marker::Sized + #bound_tokens>() {}
                 #(#checks)*
@@ -1057,5 +1067,345 @@ pub(crate) fn impl_params_with_extra_types(
         quote!(<#(#extra),*>)
     } else {
         quote!(<#(#params),*, #(#extra),*>)
+    }
+}
+
+/// Helper for cross-carrier generic comparisons: keeps container lifetime parameters shared across
+/// both sides (preventing rustc `E0283` ambiguity on lifetime-only fields and invariant-lifetime
+/// mismatches), renames all type and `const` generic parameters for the RHS copy while strictly
+/// separating type and `const` value namespaces, and merges both sides' `impl<...>` parameter
+/// lists and `where` clauses in valid Rust order (all lifetimes first, both sides' type and
+/// `const` parameters next, and extra parameters last).
+pub(crate) struct CrossGenerics {
+    type_map: HashMap<String, Ident>,
+    const_map: HashMap<String, Ident>,
+    /// RHS copy of the generics with defaults stripped, `Self` substituted, and all type/`const`
+    /// parameters renamed (lifetime parameters remain shared).
+    pub(crate) rhs_generics: Generics,
+}
+
+impl CrossGenerics {
+    /// Builds a collision-free RHS renamed copy from the left view generics `left_view_generics`
+    /// (which already have `Self` substituted).
+    pub(crate) fn build(left_view_generics: &Generics) -> Self {
+        let mut used_types_consts: HashSet<String> = left_view_generics
+            .type_params()
+            .map(|tp| strip_raw_ident(&tp.ident))
+            .chain(
+                left_view_generics
+                    .const_params()
+                    .map(|cp| strip_raw_ident(&cp.ident)),
+            )
+            .collect();
+
+        let mut type_map = HashMap::new();
+        let mut const_map = HashMap::new();
+
+        for param in &left_view_generics.params {
+            match param {
+                GenericParam::Lifetime(_) => {}
+                GenericParam::Type(tp) => {
+                    let orig = strip_raw_ident(&tp.ident);
+                    let mut candidate = format!("__FyR{orig}");
+                    let mut idx = 1_usize;
+                    while !used_types_consts.insert(candidate.clone()) {
+                        candidate = format!("__FyR{orig}{idx}");
+                        idx = idx.saturating_add(1);
+                    }
+                    type_map.insert(orig, Ident::new(&candidate, tp.ident.span()));
+                }
+                GenericParam::Const(cp) => {
+                    let orig = strip_raw_ident(&cp.ident);
+                    let mut candidate = format!("__FY_R_{orig}");
+                    let mut idx = 1_usize;
+                    while !used_types_consts.insert(candidate.clone()) {
+                        candidate = format!("__FY_R_{orig}_{idx}");
+                        idx = idx.saturating_add(1);
+                    }
+                    const_map.insert(orig, Ident::new(&candidate, cp.ident.span()));
+                }
+            }
+        }
+
+        let mut rhs_generics = generics_without_defaults(left_view_generics);
+        let mut renamer = GenericParamRenamer {
+            type_map: &type_map,
+            const_map: &const_map,
+            depth: 0,
+            changed: false,
+        };
+        for param in &mut rhs_generics.params {
+            match param {
+                GenericParam::Lifetime(_) => {}
+                GenericParam::Type(tp) => {
+                    let orig = strip_raw_ident(&tp.ident);
+                    if let Some(new_id) = type_map.get(&orig) {
+                        tp.ident = new_id.clone();
+                    }
+                    for bound in &mut tp.bounds {
+                        renamer.visit_type_param_bound_mut(bound);
+                    }
+                }
+                GenericParam::Const(cp) => {
+                    let orig = strip_raw_ident(&cp.ident);
+                    if let Some(new_id) = const_map.get(&orig) {
+                        cp.ident = new_id.clone();
+                    }
+                    renamer.visit_type_mut(&mut cp.ty);
+                }
+            }
+        }
+        if let Some(wc) = &mut rhs_generics.where_clause {
+            let mut renamed_preds = syn::punctuated::Punctuated::new();
+            for mut pred in core::mem::take(&mut wc.predicates) {
+                renamer.changed = false;
+                renamer.visit_where_predicate_mut(&mut pred);
+                if renamer.changed {
+                    renamed_preds.push(pred);
+                }
+            }
+            if renamed_preds.is_empty() {
+                rhs_generics.where_clause = None;
+            } else {
+                wc.predicates = renamed_preds;
+            }
+        }
+
+        Self {
+            type_map,
+            const_map,
+            rhs_generics,
+        }
+    }
+
+    /// Renames all container type and `const` generic parameters in a field type to their RHS
+    /// counterparts, returning `(rhs_type, referenced_type_or_const_param)`.
+    pub(crate) fn rename_type(&self, ty: &Type) -> (Type, bool) {
+        let mut cloned = ty.clone();
+        let mut renamer = GenericParamRenamer {
+            type_map: &self.type_map,
+            const_map: &self.const_map,
+            depth: 0,
+            changed: false,
+        };
+        renamer.visit_type_mut(&mut cloned);
+        (cloned, renamer.changed)
+    }
+
+    /// Assembles the combined `impl<...>` parameter list in valid Rust order (all shared lifetimes
+    /// first, both sides' type/`const` parameters next, and extra parameters last).
+    pub(crate) fn combined_impl_params(
+        &self,
+        left: &Generics,
+        extra_types: &[TokenStream],
+    ) -> TokenStream {
+        let left_clean = generics_without_defaults(left);
+        let mut lifetimes = Vec::new();
+        let mut non_lifetimes = Vec::new();
+
+        for p in &left_clean.params {
+            match p {
+                GenericParam::Lifetime(lp) => lifetimes.push(quote!(#lp)),
+                GenericParam::Type(tp) => non_lifetimes.push(quote!(#tp)),
+                GenericParam::Const(cp) => non_lifetimes.push(quote!(#cp)),
+            }
+        }
+        for p in &self.rhs_generics.params {
+            match p {
+                GenericParam::Lifetime(_) => {}
+                GenericParam::Type(tp) => non_lifetimes.push(quote!(#tp)),
+                GenericParam::Const(cp) => non_lifetimes.push(quote!(#cp)),
+            }
+        }
+        non_lifetimes.extend(extra_types.iter().cloned());
+
+        let all: Vec<TokenStream> = lifetimes.into_iter().chain(non_lifetimes).collect();
+        quote!(<#(#all),*>)
+    }
+
+    /// Merges the original LHS `where` clause, the renamed RHS `where` clause, and extra
+    /// predicates.
+    pub(crate) fn combined_where_clause(
+        &self,
+        left: &Generics,
+        extra: Vec<WherePredicate>,
+    ) -> Option<WhereClause> {
+        let mut preds: Vec<WherePredicate> = left
+            .where_clause
+            .as_ref()
+            .map_or_else(Vec::new, |wc| wc.predicates.iter().cloned().collect());
+        if let Some(rwc) = &self.rhs_generics.where_clause {
+            preds.extend(rwc.predicates.iter().cloned());
+        }
+        preds.extend(extra);
+        if preds.is_empty() {
+            None
+        } else {
+            Some(syn::parse_quote!(where #(#preds),*))
+        }
+    }
+
+    /// Generates a fresh helper type parameter name (such as `__FyL` / `__FyR`) that collides with
+    /// neither side's generic parameters.
+    pub(crate) fn fresh_type_ident(&self, left: &Generics, base: &str) -> Ident {
+        let mut used: HashSet<String> = left
+            .type_params()
+            .map(|tp| strip_raw_ident(&tp.ident))
+            .chain(left.const_params().map(|cp| strip_raw_ident(&cp.ident)))
+            .chain(
+                self.rhs_generics
+                    .type_params()
+                    .map(|tp| strip_raw_ident(&tp.ident)),
+            )
+            .chain(
+                self.rhs_generics
+                    .const_params()
+                    .map(|cp| strip_raw_ident(&cp.ident)),
+            )
+            .collect();
+        let mut candidate = base.to_owned();
+        let mut idx = 1_usize;
+        while !used.insert(candidate.clone()) {
+            candidate = format!("{base}_{idx}");
+            idx = idx.saturating_add(1);
+        }
+        Ident::new(&candidate, Span::call_site())
+    }
+}
+
+struct GenericParamRenamer<'a> {
+    type_map: &'a HashMap<String, Ident>,
+    const_map: &'a HashMap<String, Ident>,
+    depth: usize,
+    changed: bool,
+}
+
+impl GenericParamRenamer<'_> {
+    fn rename_tokens(&mut self, ts: TokenStream) -> TokenStream {
+        let mut out = Vec::new();
+        let mut prev_punct: Option<char> = None;
+        for tt in ts {
+            match tt {
+                TokenTree::Punct(p) => {
+                    prev_punct = Some(p.as_char());
+                    out.push(TokenTree::Punct(p));
+                }
+                TokenTree::Ident(id) => {
+                    let key = strip_raw_ident(&id);
+                    if matches!(prev_punct, Some('\'' | ':' | '.')) {
+                        out.push(TokenTree::Ident(id));
+                    } else if let Some(new_id) =
+                        self.type_map.get(&key).or_else(|| self.const_map.get(&key))
+                    {
+                        self.changed = true;
+                        out.push(TokenTree::Ident(new_id.clone()));
+                    } else {
+                        out.push(TokenTree::Ident(id));
+                    }
+                    prev_punct = None;
+                }
+                TokenTree::Group(g) => {
+                    prev_punct = None;
+                    let inner = self.rename_tokens(g.stream());
+                    let mut ng = proc_macro2::Group::new(g.delimiter(), inner);
+                    ng.set_span(g.span());
+                    out.push(TokenTree::Group(ng));
+                }
+                other @ TokenTree::Literal(_) => {
+                    prev_punct = None;
+                    out.push(other);
+                }
+            }
+        }
+        out.into_iter().collect()
+    }
+}
+
+impl VisitMut for GenericParamRenamer<'_> {
+    fn visit_type_mut(&mut self, node: &mut Type) {
+        if self.depth >= MAX_SELF_REPLACE_DEPTH {
+            return;
+        }
+        if let Type::Verbatim(ts) = node {
+            let taken = core::mem::take(ts);
+            *ts = self.rename_tokens(taken);
+            return;
+        }
+        self.depth = self.depth.saturating_add(1);
+        visit_mut::visit_type_mut(self, node);
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn visit_expr_mut(&mut self, node: &mut Expr) {
+        if self.depth >= MAX_SELF_REPLACE_DEPTH {
+            return;
+        }
+        if let Expr::Verbatim(ts) = node {
+            let taken = core::mem::take(ts);
+            *ts = self.rename_tokens(taken);
+            return;
+        }
+        self.depth = self.depth.saturating_add(1);
+        visit_mut::visit_expr_mut(self, node);
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn visit_macro_mut(&mut self, node: &mut syn::Macro) {
+        if self.depth >= MAX_SELF_REPLACE_DEPTH {
+            return;
+        }
+        let taken = core::mem::take(&mut node.tokens);
+        node.tokens = self.rename_tokens(taken);
+        self.depth = self.depth.saturating_add(1);
+        visit_mut::visit_macro_mut(self, node);
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn visit_type_path_mut(&mut self, node: &mut syn::TypePath) {
+        if self.depth >= MAX_SELF_REPLACE_DEPTH {
+            return;
+        }
+        if node.qself.is_none() && node.path.leading_colon.is_none() {
+            let is_single = node.path.segments.len() == 1;
+            if let Some(first) = node.path.segments.first_mut() {
+                let key = strip_raw_ident(&first.ident);
+                let new_id = if is_single {
+                    self.type_map.get(&key).or_else(|| self.const_map.get(&key))
+                } else {
+                    self.type_map.get(&key)
+                };
+                if let Some(new_id) = new_id {
+                    self.changed = true;
+                    first.ident = new_id.clone();
+                }
+            }
+        }
+        self.depth = self.depth.saturating_add(1);
+        visit_mut::visit_type_path_mut(self, node);
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn visit_expr_path_mut(&mut self, node: &mut syn::ExprPath) {
+        if self.depth >= MAX_SELF_REPLACE_DEPTH {
+            return;
+        }
+        if node.qself.is_none() && node.path.leading_colon.is_none() {
+            let is_single = node.path.segments.len() == 1;
+            if let Some(first) = node.path.segments.first_mut() {
+                let key = strip_raw_ident(&first.ident);
+                let map = if is_single {
+                    self.const_map
+                } else {
+                    self.type_map
+                };
+                if let Some(new_id) = map.get(&key) {
+                    self.changed = true;
+                    first.ident = new_id.clone();
+                }
+            }
+        }
+        self.depth = self.depth.saturating_add(1);
+        visit_mut::visit_expr_path_mut(self, node);
+        self.depth = self.depth.saturating_sub(1);
     }
 }

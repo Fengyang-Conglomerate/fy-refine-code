@@ -17,6 +17,7 @@ pub(crate) fn expand(input: &DeriveInput) -> Result<TokenStream> {
     reject_packed_repr(&input.attrs, "PureView")?;
     let attrs = ContainerAttrs::parse(&input.attrs)?;
     attrs.validate_for_data(&input.data)?;
+    attrs.validate_cross_carrier(&input.generics)?;
     let core_path = attrs.core_path();
     let ident = &input.ident;
     let vis = &input.vis;
@@ -82,24 +83,24 @@ fn gen_view_wrapper(
     quote! {
         #view_decl
 
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         impl #view_impl_generics ::core::fmt::Debug for #view_ident #ty_generics #view_where {
             fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                 f.write_str(#view_name_str)
             }
         }
 
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         impl #impl_generics #core_path::pure::ty::IsBase for #ident #ty_generics #where_clause {}
 
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         impl #view_impl_generics #core_path::pure::ty::IsBase for #view_ident #ty_generics #view_where {}
 
         // SAFETY: `#view_ident`'s `.0` field follows Rust's standard module privacy boundary
         // (inaccessible from external non-descendant modules); external access exposes only
         // non-`opaque` field views via macro-generated pure observation operators, and the view
         // itself is idempotent and canonical.
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         unsafe impl #view_impl_generics #core_path::pure::view::HasView
             for #view_ident #ty_generics #view_where
         {
@@ -114,7 +115,7 @@ fn gen_view_wrapper(
         // SAFETY: `#view_ident` is a `#[repr(transparent)]` pure observation view providing
         // zero-copy reduction (compatible with both `Sized` and concrete/generic `?Sized` DSTs)
         // while isolating interior-mutable fields.
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         unsafe impl #impl_generics #core_path::pure::view::HasView
             for #ident #ty_generics #where_clause
         {

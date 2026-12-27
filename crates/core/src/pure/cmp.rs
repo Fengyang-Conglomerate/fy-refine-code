@@ -110,11 +110,27 @@ where
     #[inline]
     fn __fy_macro_assert_owner_view<__FyOwner: ?Sized + HasView<View = Self>>() {}
 
+    /// Hidden hook for cross-carrier derive macros to statically assert that the right owner `ROwner` maps to the right root view `RBase` via the real `HasView`.
+    #[doc(hidden)]
+    #[inline]
+    fn __fy_macro_assert_rhs_owner_view<__FyROwner: ?Sized + HasView<View = RBase>>() {}
+
     /// Hidden hook for derive macros to invoke the real `PureEq::pure_eq`.
     #[doc(hidden)]
     #[must_use]
     #[inline]
     fn __fy_macro_pure_eq<__FyF: ?Sized + PureEq>(lhs: &__FyF, rhs: &__FyF) -> bool {
+        lhs.pure_eq(rhs)
+    }
+
+    /// Hidden hook for cross-carrier derive macros to invoke the real heterogeneous `PureEq<RF>::pure_eq`.
+    #[doc(hidden)]
+    #[must_use]
+    #[inline]
+    fn __fy_macro_pure_eq_cross<__FyLF: ?Sized + PureEq<__FyRF>, __FyRF: ?Sized>(
+        lhs: &__FyLF,
+        rhs: &__FyRF,
+    ) -> bool {
         lhs.pure_eq(rhs)
     }
 
@@ -212,11 +228,27 @@ where
     #[inline]
     fn __fy_macro_ord_assert_owner_view<__FyOwner: ?Sized + HasView<View = Self>>() {}
 
+    /// Hidden hook for cross-carrier derive macros to statically assert that the right owner `ROwner` maps to the right root view `RBase` via the real `HasView`.
+    #[doc(hidden)]
+    #[inline]
+    fn __fy_macro_ord_assert_rhs_owner_view<__FyROwner: ?Sized + HasView<View = RBase>>() {}
+
     /// Hidden hook for derive macros to invoke the real `PureOrd::pure_cmp`.
     #[doc(hidden)]
     #[must_use]
     #[inline]
     fn __fy_macro_pure_cmp<__FyF: ?Sized + PureOrd>(lhs: &__FyF, rhs: &__FyF) -> Ordering {
+        lhs.pure_cmp(rhs)
+    }
+
+    /// Hidden hook for cross-carrier derive macros to invoke the real heterogeneous `PureOrd<RF>::pure_cmp`.
+    #[doc(hidden)]
+    #[must_use]
+    #[inline]
+    fn __fy_macro_pure_cmp_cross<__FyLF: ?Sized + PureOrd<__FyRF>, __FyRF: ?Sized>(
+        lhs: &__FyLF,
+        rhs: &__FyRF,
+    ) -> Ordering {
         lhs.pure_cmp(rhs)
     }
 

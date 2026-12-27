@@ -1,13 +1,23 @@
 //! Symmetric LHS `PartialEq` / `PartialOrd` forwarding for Rust built-in types compared against [`Subset`],
-//! plus [`Borrow<str>`] / [`Borrow<[T]>`] forwarding for built-in carriers and multi-layer nested [`Subset`].
+//! plus [`Borrow`] / [`PureBorrow`] forwarding from built-in and custom carriers (including arbitrarily nested [`Subset`]) to `str`, `[Elem]`, and refined DST slices.
 
 use core::borrow::Borrow;
 
 use crate::pure::cmp::PureEq;
 use crate::pure::pred::PredOnView;
-use crate::pure::ty::PureBorrow;
-use crate::pure::view::HasView;
+use crate::pure::ty::{HasBase, IsBase, PureBorrow};
+use crate::pure::view::{ArrayView, HasView, SliceView};
 use crate::subset::Subset;
+
+mod sealed {
+    use super::{ArrayView, IsBase, SliceView};
+
+    /// Sealed marker for slice-equivalent root views: covers only `SliceView<Elem>` and `ArrayView<Elem, N>`, which share canonical `Eq`/`Ord`/`Hash` with `[Elem]`,
+    /// preventing non-slice root carriers that unlock custom `BaseOrd`/`BaseHash` on a refined subset from violating the `Borrow<[Elem]>` congruence contract.
+    pub trait SliceCompatBase<Elem>: IsBase {}
+    impl<Elem> SliceCompatBase<Elem> for SliceView<Elem> {}
+    impl<Elem, const N: usize> SliceCompatBase<Elem> for ArrayView<Elem, N> {}
+}
 
 impl_rhs_subset_ord!(
     (),
@@ -62,87 +72,121 @@ impl_ref_prim_rhs_subset_ord!(
     isize
 );
 
-impl<P: PredOnView<[T; N]>, T: Eq + PureEq, const N: usize> Borrow<[T]> for Subset<P, [T; N]>
+// Generic sized text carriers (`String`, `Box<str>`, `Rc<str>`, `Arc<str>`, `Cow<str>`, `&str`, custom stack strings, and arbitrarily nested `Subset`) uniformly borrow `&str` with zero allocation.
+impl<P: PredOnView<T>, T: HasView> Borrow<str> for Subset<P, T>
 where
-    Self: PureEq,
-{
-    #[inline]
-    fn borrow(&self) -> &[T] {
-        self.inner.as_slice()
-    }
-}
-
-// SAFETY: Borrowing `&[T]` from `[T; N]` always terminates without side effects and matches `Subset<P, [T; N]>`'s `Eq`/`Ord`/`Hash`.
-unsafe impl<P: PredOnView<[T; N]>, T: Eq + PureEq, const N: usize> PureBorrow<[T]>
-    for Subset<P, [T; N]>
-where
-    Self: PureEq,
-{
-}
-
-impl<'a, P: PredOnView<&'a str>> Borrow<str> for Subset<P, &'a str>
-where
-    Self: PureEq,
+    T::View: HasBase<Base = str>,
 {
     #[inline]
     fn borrow(&self) -> &str {
-        self.inner
+        self.inner.view().as_base()
     }
 }
 
-// SAFETY: Borrowing `&str` from `&str` always terminates without side effects and matches `Subset<P, &str>`'s `Eq`/`Ord`/`Hash`.
-unsafe impl<'a, P: PredOnView<&'a str>> PureBorrow<str> for Subset<P, &'a str> where Self: PureEq {}
-
-impl<'a, P: PredOnView<&'a [T]>, T: Eq + PureEq> Borrow<[T]> for Subset<P, &'a [T]>
-where
-    Self: PureEq,
+// SAFETY: `T::View: HasBase<Base = str>` guarantees `Subset<P, T>` matches the canonical root view `&str` in `Eq`/`Ord`/`Hash` with zero side effects.
+unsafe impl<P: PredOnView<T>, T: HasView> PureBorrow<str> for Subset<P, T> where
+    T::View: HasBase<Base = str>
 {
+}
+
+// Single-layer text carriers borrow refined `&Subset<P, str>` (covering both standard library and custom `no_std` string carriers).
+impl<P: PredOnView<T>, T: HasView<View = str>> Borrow<Subset<P, str>> for Subset<P, T> {
     #[inline]
-    fn borrow(&self) -> &[T] {
-        self.inner
+    fn borrow(&self) -> &Subset<P, str> {
+        self.as_view()
     }
 }
 
-// SAFETY: Borrowing `&[T]` from `&[T]` always terminates without side effects and matches `Subset<P, &[T]>`'s `Eq`/`Ord`/`Hash`.
-unsafe impl<'a, P: PredOnView<&'a [T]>, T: Eq + PureEq> PureBorrow<[T]> for Subset<P, &'a [T]> where
-    Self: PureEq
-{
-}
+// SAFETY: `self.as_view()` shares the exact canonical pure observation view `Subset<P, str>` with `self`, matching `Eq`/`Ord`/`Hash` strictly.
+unsafe impl<P: PredOnView<T>, T: HasView<View = str>> PureBorrow<Subset<P, str>> for Subset<P, T> {}
 
-// Recursively forwards `Borrow<str>` / `Borrow<[Elem]>` through nested `Subset<P, Subset<Q, T>>`, allowing direct `&str` / `&[Elem]` lookups at any depth.
-impl<P, Q, T> Borrow<str> for Subset<P, Subset<Q, T>>
+// Arbitrarily nested outer subsets transitively borrow an inner `&Subset<Q, str>`.
+impl<P, InnerP, InnerT, Q> Borrow<Subset<Q, str>> for Subset<P, Subset<InnerP, InnerT>>
 where
-    T: ?Sized + HasView,
-    Q: PredOnView<T>,
-    P: PredOnView<Subset<Q, T>>,
-    Self: PureEq,
-    Subset<Q, T>: PureBorrow<str>,
+    InnerT: HasView,
+    InnerP: PredOnView<InnerT>,
+    P: PredOnView<Subset<InnerP, InnerT>>,
+    Q: PredOnView<str>,
+    Subset<InnerP, InnerT>: PureBorrow<Subset<Q, str>>,
 {
     #[inline]
-    fn borrow(&self) -> &str {
+    fn borrow(&self) -> &Subset<Q, str> {
         self.inner.borrow()
     }
 }
 
-// SAFETY: Recursively delegates to inner certified `PureBorrow<str>`, staying strictly consistent with nested `Subset`'s `Eq`/`Ord`/`Hash`.
-unsafe impl<P, Q, T> PureBorrow<str> for Subset<P, Subset<Q, T>>
+// SAFETY: Recursively delegates via inner certified `PureBorrow<Subset<Q, str>>`, preserving `Eq`/`Ord`/`Hash` strictly.
+unsafe impl<P, InnerP, InnerT, Q> PureBorrow<Subset<Q, str>> for Subset<P, Subset<InnerP, InnerT>>
 where
-    T: ?Sized + HasView,
-    Q: PredOnView<T>,
-    P: PredOnView<Subset<Q, T>>,
-    Self: PureEq,
-    Subset<Q, T>: PureBorrow<str>,
+    InnerT: HasView,
+    InnerP: PredOnView<InnerT>,
+    P: PredOnView<Subset<InnerP, InnerT>>,
+    Q: PredOnView<str>,
+    Subset<InnerP, InnerT>: PureBorrow<Subset<Q, str>>,
 {
 }
 
-impl<P, Q, T, Elem> Borrow<[Elem]> for Subset<P, Subset<Q, T>>
+// Two-layer nested text carriers directly borrow the two-layer refined view `&Subset<P2, Subset<P1, str>>`.
+impl<P2, P1, T> Borrow<Subset<P2, Subset<P1, str>>> for Subset<P2, Subset<P1, T>>
 where
-    T: ?Sized + HasView,
-    Q: PredOnView<T>,
-    P: PredOnView<Subset<Q, T>>,
+    T: HasView<View = str>,
+    P1: PredOnView<T>,
+    P2: PredOnView<Subset<P1, T>>,
+{
+    #[inline]
+    fn borrow(&self) -> &Subset<P2, Subset<P1, str>> {
+        self.as_view()
+    }
+}
+
+// SAFETY: `self.as_view()` preserves both refinement layers and the canonical `str` view identically.
+unsafe impl<P2, P1, T> PureBorrow<Subset<P2, Subset<P1, str>>> for Subset<P2, Subset<P1, T>>
+where
+    T: HasView<View = str>,
+    P1: PredOnView<T>,
+    P2: PredOnView<Subset<P1, T>>,
+{
+}
+
+// Three-or-more-layer nested text carriers transitively borrow a two-layer refined view `&Subset<Q2, Subset<Q1, str>>`.
+impl<P, InnerP2, InnerP1, InnerT, Q2, Q1> Borrow<Subset<Q2, Subset<Q1, str>>>
+    for Subset<P, Subset<InnerP2, Subset<InnerP1, InnerT>>>
+where
+    InnerT: HasView,
+    InnerP1: PredOnView<InnerT>,
+    InnerP2: PredOnView<Subset<InnerP1, InnerT>>,
+    P: PredOnView<Subset<InnerP2, Subset<InnerP1, InnerT>>>,
+    Q1: PredOnView<str>,
+    Q2: PredOnView<Subset<Q1, str>>,
+    Subset<InnerP2, Subset<InnerP1, InnerT>>: PureBorrow<Subset<Q2, Subset<Q1, str>>>,
+{
+    #[inline]
+    fn borrow(&self) -> &Subset<Q2, Subset<Q1, str>> {
+        self.inner.borrow()
+    }
+}
+
+// SAFETY: Recursively delegates via inner certified `PureBorrow<Subset<Q2, Subset<Q1, str>>>`, preserving semantics identically.
+unsafe impl<P, InnerP2, InnerP1, InnerT, Q2, Q1> PureBorrow<Subset<Q2, Subset<Q1, str>>>
+    for Subset<P, Subset<InnerP2, Subset<InnerP1, InnerT>>>
+where
+    InnerT: HasView,
+    InnerP1: PredOnView<InnerT>,
+    InnerP2: PredOnView<Subset<InnerP1, InnerT>>,
+    P: PredOnView<Subset<InnerP2, Subset<InnerP1, InnerT>>>,
+    Q1: PredOnView<str>,
+    Q2: PredOnView<Subset<Q1, str>>,
+    Subset<InnerP2, Subset<InnerP1, InnerT>>: PureBorrow<Subset<Q2, Subset<Q1, str>>>,
+{
+}
+
+// Generic sized contiguous slice carriers (`Vec<Elem>`, `[Elem; N]`, `&[Elem]`, `Box<[Elem]>`, `Rc<[Elem]>`, `Arc<[Elem]>`, `Cow<[Elem]>`, custom slice carriers, and arbitrarily nested `Subset`) uniformly borrow `&[Elem]` with zero allocation.
+impl<P: PredOnView<T>, T: HasView + PureBorrow<[Elem]>, Elem: Eq + PureEq> Borrow<[Elem]>
+    for Subset<P, T>
+where
+    T::View: HasBase,
+    <T::View as HasBase>::Base: sealed::SliceCompatBase<Elem>,
     Self: PureEq,
-    Elem: Eq + PureEq,
-    Subset<Q, T>: PureBorrow<[Elem]>,
 {
     #[inline]
     fn borrow(&self) -> &[Elem] {
@@ -150,15 +194,116 @@ where
     }
 }
 
-// SAFETY: Recursively delegates to inner certified `PureBorrow<[Elem]>`, staying strictly consistent with nested `Subset`'s `Eq`/`Ord`/`Hash`.
-unsafe impl<P, Q, T, Elem> PureBorrow<[Elem]> for Subset<P, Subset<Q, T>>
+// SAFETY: `T::View` is anchored to `SliceView<Elem>` / `ArrayView<Elem, N>`, ensuring `Subset<P, T>` matches `&[Elem]` in `Eq`/`Ord`/`Hash`,
+// and borrows without side effects via certified `PureBorrow<[Elem]>`.
+unsafe impl<P: PredOnView<T>, T: HasView + PureBorrow<[Elem]>, Elem: Eq + PureEq> PureBorrow<[Elem]>
+    for Subset<P, T>
 where
-    T: ?Sized + HasView,
-    Q: PredOnView<T>,
-    P: PredOnView<Subset<Q, T>>,
+    T::View: HasBase,
+    <T::View as HasBase>::Base: sealed::SliceCompatBase<Elem>,
     Self: PureEq,
-    Elem: Eq + PureEq,
-    Subset<Q, T>: PureBorrow<[Elem]>,
+{
+}
+
+// Single-layer contiguous slice carriers borrow refined `&Subset<P, [Elem]>` (without requiring `Elem: PureEq` or `Elem: HasView`, fully supporting `ToOwned` / `Cow` on non-`Eq` domain structs and `Cell` slices).
+impl<P: PredOnView<T>, T: HasView<View = SliceView<Elem>> + PureBorrow<[Elem]>, Elem>
+    Borrow<Subset<P, [Elem]>> for Subset<P, T>
+{
+    #[inline]
+    fn borrow(&self) -> &Subset<P, [Elem]> {
+        // SAFETY: `T: HasView<View = SliceView<Elem>> + PureBorrow<[Elem]>` guarantees `self.inner.borrow().view()` is logically identical to `self.inner.view()`,
+        // so predicate `P` witnessed by `self` continues to hold on the borrowed slice's `SliceView<Elem>`.
+        unsafe { Subset::from_ref_unchecked(self.inner.borrow()) }
+    }
+}
+
+// SAFETY: Both sides share the exact same pure observation view `Subset<P, SliceView<Elem>>`, remaining strictly consistent regardless of whether `Eq`/`Ord`/`Hash` are implemented.
+unsafe impl<P: PredOnView<T>, T: HasView<View = SliceView<Elem>> + PureBorrow<[Elem]>, Elem>
+    PureBorrow<Subset<P, [Elem]>> for Subset<P, T>
+{
+}
+
+// Arbitrarily nested outer subsets transitively borrow an inner `&Subset<Q, [Elem]>`.
+impl<P, InnerP, InnerT, Q, Elem> Borrow<Subset<Q, [Elem]>> for Subset<P, Subset<InnerP, InnerT>>
+where
+    InnerT: HasView,
+    InnerP: PredOnView<InnerT>,
+    P: PredOnView<Subset<InnerP, InnerT>>,
+    Q: PredOnView<[Elem]>,
+    Subset<InnerP, InnerT>: PureBorrow<Subset<Q, [Elem]>>,
+{
+    #[inline]
+    fn borrow(&self) -> &Subset<Q, [Elem]> {
+        self.inner.borrow()
+    }
+}
+
+// SAFETY: Recursively delegates via inner certified `PureBorrow<Subset<Q, [Elem]>>`, preserving `Eq`/`Ord`/`Hash` and view semantics strictly.
+unsafe impl<P, InnerP, InnerT, Q, Elem> PureBorrow<Subset<Q, [Elem]>>
+    for Subset<P, Subset<InnerP, InnerT>>
+where
+    InnerT: HasView,
+    InnerP: PredOnView<InnerT>,
+    P: PredOnView<Subset<InnerP, InnerT>>,
+    Q: PredOnView<[Elem]>,
+    Subset<InnerP, InnerT>: PureBorrow<Subset<Q, [Elem]>>,
+{
+}
+
+// Two-layer nested contiguous slice carriers borrow the two-layer refined view `&Subset<P2, Subset<P1, [Elem]>>`.
+impl<P2, P1, T, Elem> Borrow<Subset<P2, Subset<P1, [Elem]>>> for Subset<P2, Subset<P1, T>>
+where
+    T: HasView<View = SliceView<Elem>> + PureBorrow<[Elem]>,
+    P1: PredOnView<T>,
+    P2: PredOnView<Subset<P1, T>>,
+{
+    #[inline]
+    fn borrow(&self) -> &Subset<P2, Subset<P1, [Elem]>> {
+        let inner_ref: &Subset<P1, [Elem]> = self.inner.borrow();
+        // SAFETY: `inner_ref.view()` and `self.inner.view()` are both the same `Subset<P1, SliceView<Elem>>`, so the outer predicate `P2` continues to hold.
+        unsafe { Subset::from_ref_unchecked(inner_ref) }
+    }
+}
+
+// SAFETY: Both sides share the exact same pure observation view `Subset<P2, Subset<P1, SliceView<Elem>>>`, preserving semantics strictly.
+unsafe impl<P2, P1, T, Elem> PureBorrow<Subset<P2, Subset<P1, [Elem]>>>
+    for Subset<P2, Subset<P1, T>>
+where
+    T: HasView<View = SliceView<Elem>> + PureBorrow<[Elem]>,
+    P1: PredOnView<T>,
+    P2: PredOnView<Subset<P1, T>>,
+{
+}
+
+// Three-or-more-layer nested contiguous slice carriers transitively borrow a two-layer refined view `&Subset<Q2, Subset<Q1, [Elem]>>`.
+impl<P, InnerP2, InnerP1, InnerT, Q2, Q1, Elem> Borrow<Subset<Q2, Subset<Q1, [Elem]>>>
+    for Subset<P, Subset<InnerP2, Subset<InnerP1, InnerT>>>
+where
+    InnerT: HasView,
+    InnerP1: PredOnView<InnerT>,
+    InnerP2: PredOnView<Subset<InnerP1, InnerT>>,
+    P: PredOnView<Subset<InnerP2, Subset<InnerP1, InnerT>>>,
+    Q1: PredOnView<[Elem]>,
+    Q2: PredOnView<Subset<Q1, [Elem]>>,
+    Subset<InnerP2, Subset<InnerP1, InnerT>>: PureBorrow<Subset<Q2, Subset<Q1, [Elem]>>>,
+{
+    #[inline]
+    fn borrow(&self) -> &Subset<Q2, Subset<Q1, [Elem]>> {
+        self.inner.borrow()
+    }
+}
+
+// SAFETY: Recursively delegates via inner certified `PureBorrow<Subset<Q2, Subset<Q1, [Elem]>>>`, preserving view and `Eq`/`Ord`/`Hash` semantics strictly.
+unsafe impl<P, InnerP2, InnerP1, InnerT, Q2, Q1, Elem> PureBorrow<Subset<Q2, Subset<Q1, [Elem]>>>
+    for Subset<P, Subset<InnerP2, Subset<InnerP1, InnerT>>>
+where
+    InnerT: HasView,
+    InnerP1: PredOnView<InnerT>,
+    InnerP2: PredOnView<Subset<InnerP1, InnerT>>,
+    P: PredOnView<Subset<InnerP2, Subset<InnerP1, InnerT>>>,
+    Q1: PredOnView<[Elem]>,
+    Q2: PredOnView<Subset<Q1, [Elem]>>,
+    Subset<InnerP2, Subset<InnerP1, InnerT>>: PureBorrow<Subset<Q2, Subset<Q1, [Elem]>>>,
 {
 }
 
