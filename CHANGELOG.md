@@ -4,6 +4,14 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 All notable changes to the `fy-refine` workspace (`fy-refine`, `fy-refine-core`, `fy-refine-macro`) are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-27
+
+### Breaking Changes (SemVer)
+
+- **Removed all reverse LHS `PartialEq<Subset>` / `PartialOrd<Subset>` implementations on standard-library types**: Dropped reverse comparisons with `Subset<P, R>` on the right-hand side for `Option<T>`, `Result<T, E>`, integers/scalars, tuples, collections, smart pointers, and strings/slices. This eliminates global type-inference and deref-coercion pollution in unrelated downstream crates (such as `Option<&str> == Some(&String)`, `u32 == 1u8.into()`, and `&str < &String`) whenever `fy-refine-core` appears anywhere in the dependency graph.
+  - All forward comparisons (`sub == raw`, `sub < raw`, `sub1 == sub2`, `sub1 < sub2`), symmetric `PureEq` / `PureOrd` comparisons, and zero-allocation `Borrow` / `PureBorrow` implementations remain unchanged.
+  - Migration: rewrite `raw == sub` / `raw < sub` as `sub == raw` / `sub > raw` (or `raw == *sub.as_inner()` / `PureEq::pure_eq(&raw, &sub)`).
+
 ## [0.3.0] - 2026-12-27
 
 ### Breaking Changes (SemVer)

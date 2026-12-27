@@ -1,30 +1,13 @@
-//! Symmetric LHS `PartialEq` / `PartialOrd` forwarding for `std` types compared against [`Subset`],
-//! plus zero-allocation [`Borrow`] / [`PureBorrow`] forwarding for sized `OsStr` / `Path` carriers and multi-layer nested [`Subset`].
+//! Zero-allocation [`Borrow`] / [`PureBorrow`] forwarding for sized `OsStr` / `Path` carriers and multi-layer nested [`Subset`].
 
 use core::borrow::Borrow;
-use core::pin::Pin;
-use std::boxed::Box;
-use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::Path;
 
 use crate::pure::pred::PredOnView;
 use crate::pure::ty::{HasBase, PureBorrow};
 use crate::pure::view::{HasView, PathView};
 use crate::subset::Subset;
-
-impl_rhs_subset_ord!(
-    OsStr,
-    OsString,
-    Box<OsStr>,
-    Box<OsString>,
-    Pin<Box<OsStr>>,
-    Pin<Box<OsString>>,
-);
-impl_rhs_subset_generic_ord!(['a] &'a OsStr);
-impl_rhs_subset_generic_ord!(['a] Pin<&'a OsStr>);
-impl_rhs_subset_generic_eq!([K, S] HashSet<K, S>);
-impl_rhs_subset_generic_eq!([K, V, S] HashMap<K, V, S>);
 
 // Generic sized `OsStr` carriers (`OsString`, `Box<OsStr>`, `Rc<OsStr>`, `Arc<OsStr>`, `Cow<OsStr>`, `&OsStr`, custom carriers, and arbitrarily nested `Subset`) uniformly borrow `&OsStr` with zero allocation.
 impl<P: PredOnView<T>, T: HasView> Borrow<OsStr> for Subset<P, T>

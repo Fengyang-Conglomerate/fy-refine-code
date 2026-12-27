@@ -284,16 +284,18 @@ fn downstream_cross_type_bigint_and_builtin_12x12_integer_extremes_work() {
     assert_ne!(small5, 300);
     assert_ne!(small5, -1);
 
-    // `Pin<&u8>` LHS comparisons and cross-integer bidirectional `NonZero*` comparisons
+    // Forward and pure symmetric cross-integer comparisons for `Pin<&u8>` and `NonZero*`
     let five_raw = 5_u8;
-    assert_eq!(Pin::new(&five_raw), small5);
-    assert!(Pin::new(&five_raw) < small7);
+    assert_eq!(small5, Pin::new(&five_raw));
+    assert!(small7 > Pin::new(&five_raw));
+    assert!(Pin::new(&five_raw).pure_eq(&small5));
+    assert!(Pin::new(&five_raw).pure_lt(&small7));
 
     let nz5 = NonZeroU8::new(5).expect("nz");
     let nz_neg = NonZeroI16::new(-5).expect("nz");
     assert_eq!(small5, nz5);
-    assert_eq!(nz5, small5);
-    assert!(nz_neg < small5);
+    assert!(nz5.pure_eq(&small5));
+    assert!(nz_neg.pure_lt(&small5));
     assert!(small5 > nz_neg);
     assert!(nz5.pure_gt(&nz_neg));
     assert!(nz5.pure_eq(&5_i128));
@@ -452,8 +454,8 @@ fn std_fundamental_cow_vecdeque_and_collections_integration() {
     assert_eq!(b1, c1);
     assert_eq!(c1, r1);
     assert_eq!(b1, "hello");
-    assert_eq!(Box::<str>::from("hello"), b1);
-    assert_eq!(Box::new(String::from("hello")), s2);
+    assert_eq!(b1, Box::<str>::from("hello"));
+    assert_eq!(s2, Box::new(String::from("hello")));
     assert_eq!(Len::call(&s2), 5);
     assert!(!IsEmpty::call(&s2));
 

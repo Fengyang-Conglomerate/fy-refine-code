@@ -4,6 +4,14 @@
 
 本文件记录 `fy-refine` 工作区（`fy-refine`、`fy-refine-core`、`fy-refine-macro`）各版本的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] - 2026-12-27
+
+### 破坏性变更（SemVer）
+
+- **移除全部标准库左值反向 `PartialEq<Subset>` / `PartialOrd<Subset>` 实现**：不再为 `Option<T>`、`Result<T, E>`、整数/标量、元组、集合、智能指针及字符串/切片等标准库类型实现以 `Subset<P, R>` 为右值的反向比较，彻底消除链接 `fy-refine-core` 时对下游无关代码单实现类型推断与解引用强转（如 `Option<&str> == Some(&String)`、`u32 == 1u8.into()`、`&str < &String`）的全局污染。
+  - 全部正向比较（`sub == raw`、`sub < raw`、`sub1 == sub2`、`sub1 < sub2`）、全部 `PureEq` / `PureOrd` 对称比较以及全部 `Borrow` / `PureBorrow` 零分配借用均完整保留。
+  - 迁移方式：将 `raw == sub` / `raw < sub` 调整为对称写法 `sub == raw` / `sub > raw`（或 `raw == *sub.as_inner()`、`PureEq::pure_eq(&raw, &sub)`）。
+
 ## [0.3.0] - 2026-12-27
 
 ### 破坏性变更（SemVer）

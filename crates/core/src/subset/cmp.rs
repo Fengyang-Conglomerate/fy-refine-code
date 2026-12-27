@@ -1,4 +1,7 @@
 //! Forwarding implementations of standard-library comparisons ([`PartialEq`] / [`Eq`] / [`PartialOrd`] / [`Ord`]) and read-only key borrowing [`Borrow<T>`] for [`Subset<P, T>`].
+//!
+//! To avoid breaking single-impl type inference and deref coercions in unrelated crates across the dependency graph (such as `Option<&str> == Some(&String)`, `u32 == 1u8.into()`, and `&str < &String`), this module forwards `PartialEq<Rhs>` / `PartialOrd<Rhs>` only with [`Subset<P, T>`] on the left-hand side and never adds reverse `Subset`-on-RHS comparisons on foreign standard-library types.
+//! When comparing a raw value on the left-hand side, use the symmetric form `sub == raw`, `raw == *sub.as_inner()`, or [`PureEq::pure_eq`] / [`PureOrd::pure_cmp`].
 
 use core::borrow::Borrow;
 use core::cmp::Ordering;
@@ -61,86 +64,6 @@ where
 {
 }
 
-macro_rules! impl_rhs_subset_eq {
-    ($($Ty:ty),+ $(,)?) => {
-        $(
-            impl<P: $crate::pure::pred::PredOnView<R>, R: ?Sized + $crate::pure::view::HasView>
-                PartialEq<$crate::subset::Subset<P, R>> for $Ty
-            where
-                $Ty: $crate::pure::cmp::PureEq<$crate::subset::Subset<P, R>>,
-            {
-                #[inline]
-                fn eq(&self, other: &$crate::subset::Subset<P, R>) -> bool {
-                    $crate::pure::cmp::PureEq::pure_eq(self, other)
-                }
-            }
-        )+
-    };
-}
-
-macro_rules! impl_rhs_subset_ord {
-    ($($Ty:ty),+ $(,)?) => {
-        impl_rhs_subset_eq!($($Ty),+);
-        $(
-            impl<P: $crate::pure::pred::PredOnView<R>, R: ?Sized + $crate::pure::view::HasView>
-                PartialOrd<$crate::subset::Subset<P, R>> for $Ty
-            where
-                $Ty: $crate::pure::cmp::PureOrd<$crate::subset::Subset<P, R>>,
-            {
-                #[inline]
-                fn partial_cmp(
-                    &self,
-                    other: &$crate::subset::Subset<P, R>,
-                ) -> Option<core::cmp::Ordering> {
-                    Some($crate::pure::cmp::PureOrd::pure_cmp(self, other))
-                }
-            }
-        )+
-    };
-}
-
-macro_rules! impl_rhs_subset_generic_eq {
-    ([ $($gen:tt)+ ] $Ty:ty) => {
-        impl<
-            $($gen)+,
-            FyPred: $crate::pure::pred::PredOnView<FyRhs>,
-            FyRhs: ?Sized + $crate::pure::view::HasView,
-        > PartialEq<$crate::subset::Subset<FyPred, FyRhs>> for $Ty
-        where
-            $Ty: $crate::pure::cmp::PureEq<$crate::subset::Subset<FyPred, FyRhs>>,
-        {
-            #[inline]
-            fn eq(&self, other: &$crate::subset::Subset<FyPred, FyRhs>) -> bool {
-                $crate::pure::cmp::PureEq::pure_eq(self, other)
-            }
-        }
-    };
-}
-
-macro_rules! impl_rhs_subset_generic_ord {
-    ([ $($gen:tt)+ ] $Ty:ty) => {
-        impl_rhs_subset_generic_eq!([$($gen)+] $Ty);
-        impl<
-            $($gen)+,
-            FyPred: $crate::pure::pred::PredOnView<FyRhs>,
-            FyRhs: ?Sized + $crate::pure::view::HasView,
-        > PartialOrd<$crate::subset::Subset<FyPred, FyRhs>> for $Ty
-        where
-            $Ty: $crate::pure::cmp::PureOrd<$crate::subset::Subset<FyPred, FyRhs>>,
-        {
-            #[inline]
-            fn partial_cmp(
-                &self,
-                other: &$crate::subset::Subset<FyPred, FyRhs>,
-            ) -> Option<core::cmp::Ordering> {
-                Some($crate::pure::cmp::PureOrd::pure_cmp(self, other))
-            }
-        }
-    };
-}
-
-#[cfg(feature = "alloc")]
-mod for_alloc;
 mod for_builtin;
 mod for_core;
 #[cfg(feature = "std")]
@@ -166,7 +89,7 @@ mod tests {
     use crate::func::len::IsNonEmpty;
     use crate::func::logic::True;
     use crate::func::wire::single::Always;
-    use crate::pure::cmp::{BaseEq, BaseOrd, PureOrd};
+    use crate::pure::cmp::{BaseEq, BaseOrd, PureEq, PureOrd};
     use crate::pure::func::PureFunc;
     use crate::pure::pred::{AutoNot, PredOnView};
     use crate::pure::ty::{HasBase, IsBase};
@@ -324,14 +247,14 @@ mod tests {
         assert_eq!(s1, 10);
         assert_eq!(s1, 10_u8);
         assert_eq!(s1, 10_i128);
-        assert_eq!(10_u32, s1);
-        assert_eq!(10_u8, s1);
+        assert!(10_u32.pure_eq(&s1));
+        assert!(10_u8.pure_eq(&s1));
         assert!(s1 < 20_i16);
-        assert!(20_u64 > s1);
+        assert!(20_u64.pure_gt(&s1));
         assert!(s1 < s2_other_pred);
         assert!(s2_other_pred > s1);
         assert_eq!(nested, 20_u32);
-        assert_eq!(20_u32, nested);
+        assert!(20_u32.pure_eq(&nested));
         assert_eq!(nested, s2_other_pred);
         assert_eq!(s2_other_pred, nested);
         assert!(s1 < nested);
@@ -340,7 +263,7 @@ mod tests {
         // 2. Cross-subset and cross-integer container comparisons for slices, fixed-size arrays, and `Vec`.
         let sub_slice: &[Subset<Gt0, u32>] = &[s1];
         assert_eq!(sub_slice, &[10_u32][..]);
-        assert_eq!(&[10_u32][..], sub_slice);
+        assert!([10_u32][..].pure_eq(sub_slice));
         assert_eq!([s1], [10_u32]);
         assert_eq!(vec![nested], vec![s2_other_pred]);
         assert_eq!(vec![s1], vec![10_u32]);
@@ -368,15 +291,15 @@ mod tests {
             assert!(box_set.contains(&Box::<str>::from("alpha")));
         }
 
-        // 5. Bidirectional cross-layer comparison for composite `Reverse` and DST `str`.
+        // 5. Forward cross-layer comparison for composite `Reverse` and DST `str`.
         let rev1: Subset<P1, Reverse<u8>> = Subset::try_from_val(Reverse(20)).expect("ok");
         assert!(rev1 < Reverse(10_u8));
-        assert!(Reverse(10_u8) > rev1);
+        assert!(Reverse(10_u8).pure_gt(&rev1));
 
         let sub_a: &Subset<IsNonEmpty, str> = Subset::try_from_ref("alpha").expect("ok");
         let sub_b: &Subset<P2, str> = Subset::try_from_ref("beta").expect("ok");
         assert_eq!(sub_a, "alpha");
-        assert_eq!("alpha", sub_a);
+        assert!("alpha".pure_eq(sub_a));
         assert!(sub_a < sub_b);
         assert!(sub_a < "beta");
     }
@@ -416,86 +339,86 @@ mod tests {
 
         use crate::pure::variant::IfBranch;
 
-        // `ControlFlow`: bidirectional cross-subset equality (matches std: `Eq` only, no `Ord`).
+        // `ControlFlow`: forward cross-subset equality (matches std: `Eq` only, no `Ord`).
         let cf_a = ControlFlow::<u8, i16>::Continue(10);
         let cf_b = ControlFlow::<u8, i16>::Break(1);
         let cf_sub: Subset<P1, ControlFlow<u8, i16>> = Subset::try_from_val(cf_a).expect("ok");
         assert_eq!(cf_sub, cf_a);
-        assert_eq!(cf_a, cf_sub);
+        assert!(cf_a.pure_eq(&cf_sub));
         assert_ne!(cf_sub, cf_b);
-        assert_ne!(cf_b, cf_sub);
+        assert!(!cf_b.pure_eq(&cf_sub));
 
-        // `IfBranch`: bidirectional cross-subset equality and total ordering.
+        // `IfBranch`: forward cross-subset equality and total ordering.
         let branch_then = IfBranch::<u8, i16>::Then(1);
         let branch_else = IfBranch::<u8, i16>::Else(0);
         let branch_sub: Subset<P1, IfBranch<u8, i16>> =
             Subset::try_from_val(branch_then).expect("ok");
         assert_eq!(branch_sub, branch_then);
-        assert_eq!(branch_then, branch_sub);
+        assert!(branch_then.pure_eq(&branch_sub));
         assert!(branch_sub < branch_else);
-        assert!(branch_else > branch_sub);
+        assert!(branch_else.pure_gt(&branch_sub));
 
         // `PhantomPinned` and `FpCategory`.
         let pin_sub: Subset<P1, PhantomPinned> = Subset::try_from_val(PhantomPinned).expect("ok");
         assert_eq!(pin_sub, PhantomPinned);
-        assert_eq!(PhantomPinned, pin_sub);
+        assert!(PhantomPinned.pure_eq(&pin_sub));
         assert_eq!(pin_sub.partial_cmp(&PhantomPinned), Some(Ordering::Equal));
-        assert_eq!(PhantomPinned.partial_cmp(&pin_sub), Some(Ordering::Equal));
+        assert_eq!(PhantomPinned.pure_cmp(&pin_sub), Ordering::Equal);
 
         let cat_sub: Subset<P1, FpCategory> = Subset::try_from_val(FpCategory::Normal).expect("ok");
         assert_eq!(cat_sub, FpCategory::Normal);
-        assert_eq!(FpCategory::Normal, cat_sub);
+        assert!(FpCategory::Normal.pure_eq(&cat_sub));
         assert_ne!(cat_sub, FpCategory::Zero);
-        assert_ne!(FpCategory::Zero, cat_sub);
+        assert!(!FpCategory::Zero.pure_eq(&cat_sub));
 
-        // Bidirectional comparisons across the six `core::net::*` address types.
+        // Forward and pure symmetric comparisons across the six `core::net::*` address types.
         let v4_lo = Ipv4Addr::LOCALHOST;
         let v4_hi = Ipv4Addr::new(192, 168, 0, 1);
         let v4_sub: Subset<P1, Ipv4Addr> = Subset::try_from_val(v4_lo).expect("ok");
         assert_eq!(v4_sub, v4_lo);
-        assert_eq!(v4_lo, v4_sub);
+        assert!(v4_lo.pure_eq(&v4_sub));
         assert!(v4_sub < v4_hi);
-        assert!(v4_hi > v4_sub);
+        assert!(v4_hi.pure_gt(&v4_sub));
 
         let v6_lo = Ipv6Addr::LOCALHOST;
         let v6_hi = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
         let v6_sub: Subset<P1, Ipv6Addr> = Subset::try_from_val(v6_lo).expect("ok");
         assert_eq!(v6_sub, v6_lo);
-        assert_eq!(v6_lo, v6_sub);
+        assert!(v6_lo.pure_eq(&v6_sub));
         assert!(v6_sub < v6_hi);
-        assert!(v6_hi > v6_sub);
+        assert!(v6_hi.pure_gt(&v6_sub));
 
         let ip_v4 = IpAddr::V4(v4_lo);
         let ip_v6 = IpAddr::V6(v6_lo);
         let ip_sub: Subset<P1, IpAddr> = Subset::try_from_val(ip_v4).expect("ok");
         assert_eq!(ip_sub, ip_v4);
-        assert_eq!(ip_v4, ip_sub);
+        assert!(ip_v4.pure_eq(&ip_sub));
         assert!(ip_sub < ip_v6);
-        assert!(ip_v6 > ip_sub);
+        assert!(ip_v6.pure_gt(&ip_sub));
 
         let sv4_lo = SocketAddrV4::new(v4_lo, 80);
         let sv4_hi = SocketAddrV4::new(v4_lo, 443);
         let sv4_sub: Subset<P1, SocketAddrV4> = Subset::try_from_val(sv4_lo).expect("ok");
         assert_eq!(sv4_sub, sv4_lo);
-        assert_eq!(sv4_lo, sv4_sub);
+        assert!(sv4_lo.pure_eq(&sv4_sub));
         assert!(sv4_sub < sv4_hi);
-        assert!(sv4_hi > sv4_sub);
+        assert!(sv4_hi.pure_gt(&sv4_sub));
 
         let sv6_lo = SocketAddrV6::new(v6_lo, 80, 0, 0);
         let sv6_hi = SocketAddrV6::new(v6_lo, 443, 0, 0);
         let sv6_sub: Subset<P1, SocketAddrV6> = Subset::try_from_val(sv6_lo).expect("ok");
         assert_eq!(sv6_sub, sv6_lo);
-        assert_eq!(sv6_lo, sv6_sub);
+        assert!(sv6_lo.pure_eq(&sv6_sub));
         assert!(sv6_sub < sv6_hi);
-        assert!(sv6_hi > sv6_sub);
+        assert!(sv6_hi.pure_gt(&sv6_sub));
 
         let sa_v4 = SocketAddr::V4(sv4_lo);
         let sa_v6 = SocketAddr::V6(sv6_lo);
         let sa_sub: Subset<P1, SocketAddr> = Subset::try_from_val(sa_v4).expect("ok");
         assert_eq!(sa_sub, sa_v4);
-        assert_eq!(sa_v4, sa_sub);
+        assert!(sa_v4.pure_eq(&sa_sub));
         assert!(sa_sub < sa_v6);
-        assert!(sa_v6 > sa_sub);
+        assert!(sa_v6.pure_gt(&sa_sub));
     }
 
     #[cfg(feature = "alloc")]
@@ -528,9 +451,9 @@ mod tests {
         let ne_set: Subset<IsNonEmpty, BTreeSet<Subset<Gt0, u8>>> =
             Subset::try_from_val(set_sub).expect("non-empty");
         assert_eq!(ne_set, set_raw);
-        assert_eq!(set_raw, ne_set);
+        assert!(set_raw.pure_eq(&ne_set));
         assert!(ne_set < set_bigger);
-        assert!(set_bigger > ne_set);
+        assert!(set_bigger.pure_gt(&ne_set));
 
         let mut map_sub: SubBTreeMap = BTreeMap::new();
         map_sub.insert(
@@ -553,9 +476,9 @@ mod tests {
         let ne_map: Subset<IsNonEmpty, SubBTreeMap> =
             Subset::try_from_val(map_sub).expect("non-empty");
         assert_eq!(ne_map, map_raw);
-        assert_eq!(map_raw, ne_map);
+        assert!(map_raw.pure_eq(&ne_map));
         assert!(ne_map < map_bigger);
-        assert!(map_bigger > ne_map);
+        assert!(map_bigger.pure_gt(&ne_map));
     }
 
     #[cfg(feature = "std")]
@@ -592,9 +515,9 @@ mod tests {
         let set_sub: Subset<IsNonEmpty, HashSet<u8, BuildHasherDefault<DefaultHasher>>> =
             Subset::try_from_val(set_det).expect("non-empty");
         assert_eq!(set_sub, set_rand);
-        assert_eq!(set_rand, set_sub);
+        assert!(set_rand.pure_eq(&set_sub));
         assert_ne!(set_sub, set_diff);
-        assert_ne!(set_diff, set_sub);
+        assert!(!set_diff.pure_eq(&set_sub));
 
         // `HashMap` equality across different hashers, insertion orders, and refined value layers.
         let mut map_det: DetHashMap = HashMap::default();
@@ -612,32 +535,32 @@ mod tests {
         let map_sub: Subset<IsNonEmpty, DetHashMap> =
             Subset::try_from_val(map_det).expect("non-empty");
         assert_eq!(map_sub, map_rand);
-        assert_eq!(map_rand, map_sub);
+        assert!(map_rand.pure_eq(&map_sub));
         assert_ne!(map_sub, map_diff_val);
-        assert_ne!(map_diff_val, map_sub);
+        assert!(!map_diff_val.pure_eq(&map_sub));
     }
 
     #[test]
-    fn left_hand_ref_cow_pin_box_and_recursive_multi_layer_borrow_work() {
+    fn forward_ref_cow_pin_box_and_recursive_multi_layer_borrow_work() {
         use core::ffi::CStr;
 
-        // 1. Built-in/core references on the LHS compared bidirectionally against owned `Subset`.
+        // 1. Owned `Subset` compared forward against built-in/core references.
         let sub_u8: Subset<Gt0, u8> = Subset::try_from_val(42_u8).expect("42 > 0");
         let r42: &u8 = &42_u8;
         let r41: &u8 = &41_u8;
         let r50: &u8 = &50_u8;
-        assert_eq!(r42, sub_u8);
-        assert!(r41 < sub_u8);
-        assert!(r50 > sub_u8);
+        assert_eq!(sub_u8, r42);
+        assert!(sub_u8 > r41);
+        assert!(sub_u8 < r50);
 
         let sub_arr: Subset<IsNonEmpty, [u8; 2]> = Subset::try_from_val([1, 2]).expect("ok");
         let raw_slice: &[u8] = &[1, 2];
-        assert_eq!(raw_slice, sub_arr);
-        assert_eq!(&[1_u8, 2], sub_arr);
+        assert_eq!(sub_arr, raw_slice);
+        assert_eq!(sub_arr, &[1_u8, 2]);
 
         let sub_cstr_ref: Subset<IsNonEmpty, &CStr> =
             Subset::try_from_val(c"hello").expect("non-empty");
-        assert_eq!(c"hello", sub_cstr_ref);
+        assert_eq!(sub_cstr_ref, c"hello");
         let mut cstr_set = BTreeSet::new();
         cstr_set.insert(sub_cstr_ref);
         assert!(cstr_set.contains(c"hello"));
@@ -649,20 +572,20 @@ mod tests {
 
             let sub_str: Subset<IsNonEmpty, String> =
                 Subset::try_from_val(String::from("hello")).expect("ok");
-            assert_eq!("hello", sub_str);
-            assert!("alpha" < sub_str);
+            assert_eq!(sub_str, "hello");
+            assert!(sub_str > "alpha");
 
             let pin_box_str: Pin<Box<str>> = Pin::new(Box::<str>::from("hello"));
-            assert_eq!(pin_box_str, sub_str);
+            assert_eq!(sub_str, pin_box_str);
 
             let cow_str: Cow<'_, str> = Cow::Borrowed("hello");
-            assert_eq!(cow_str, sub_str);
+            assert_eq!(sub_str, cow_str);
 
             let sub_vec: Subset<IsNonEmpty, alloc::vec::Vec<u8>> =
                 Subset::try_from_val(vec![1, 2]).expect("ok");
-            assert_eq!(raw_slice, sub_vec);
-            assert_eq!(&[1_u8, 2], sub_vec);
-            assert_eq!(Cow::Borrowed(raw_slice), sub_vec);
+            assert_eq!(sub_vec, raw_slice);
+            assert_eq!(sub_vec, &[1_u8, 2]);
+            assert_eq!(sub_vec, Cow::Borrowed(raw_slice));
 
             // Recursive zero-allocation `Borrow<str/[u8]/CStr>` lookup through multi-layer nested `Subset<P2, Subset<P1, String>>` / `Vec` / `CString`.
             let nested_str: Subset<P1, Subset<IsNonEmpty, String>> =
@@ -682,7 +605,7 @@ mod tests {
 
             let sub_c_string: Subset<IsNonEmpty, CString> =
                 Subset::try_from_val(CString::new("hi").expect("cstr")).expect("ok");
-            assert_eq!(c"hi", sub_c_string);
+            assert_eq!(sub_c_string, c"hi");
             let nested_c_string: Subset<P1, Subset<IsNonEmpty, CString>> =
                 Subset::try_from_val(sub_c_string).expect("ok");
             let mut c_set = BTreeSet::new();
@@ -699,10 +622,10 @@ mod tests {
             let sub_os: Subset<IsNonEmpty, OsString> =
                 Subset::try_from_val(OsString::from("fy")).expect("ok");
             let os_ref = OsStr::new("fy");
-            assert_eq!(os_ref, sub_os);
-            assert_eq!(Cow::Borrowed(os_ref), sub_os);
+            assert_eq!(sub_os, os_ref);
+            assert_eq!(sub_os, Cow::Borrowed(os_ref));
             let pin_box_os: Pin<Box<OsStr>> = Pin::new(Box::<OsStr>::from(os_ref));
-            assert_eq!(pin_box_os, sub_os);
+            assert_eq!(sub_os, pin_box_os);
 
             let nested_os: Subset<P1, Subset<IsNonEmpty, OsString>> =
                 Subset::try_from_val(sub_os).expect("ok");

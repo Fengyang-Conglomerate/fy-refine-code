@@ -69,7 +69,6 @@ fn no_std_core_subset_exact_proof_and_ranges_work() {
     }
     let sub: Subset<NonZeroInt, i32> = proof.into_subset();
     assert_eq!(sub, 42_i32);
-    assert_eq!(42_i32, sub);
 
     let err = Subset::<NonZeroInt, i32>::try_from_val(0).expect_err("0 == 0");
     let err_copy = err;
@@ -144,38 +143,31 @@ fn no_std_core_canonical_float_and_core_comparisons_work() {
     let cf_sub: Subset<Always<True>, ControlFlow<u8, i32>> =
         Subset::try_from_val(cf_val).expect("ok");
     assert_eq!(cf_sub, cf_val);
-    assert_eq!(cf_val, cf_sub);
 
     let branch_val = IfBranch::<u8, i32>::Then(3);
     let branch_sub: Subset<Always<True>, IfBranch<u8, i32>> =
         Subset::try_from_val(branch_val).expect("ok");
     assert_eq!(branch_sub, branch_val);
-    assert_eq!(branch_val, branch_sub);
 
     let v4 = Ipv4Addr::LOCALHOST;
     let v4_sub: Subset<Always<True>, Ipv4Addr> = Subset::try_from_val(v4).expect("ok");
     assert_eq!(v4_sub, v4);
-    assert_eq!(v4, v4_sub);
 
     let ip = IpAddr::V6(Ipv6Addr::LOCALHOST);
     let ip_sub: Subset<Always<True>, IpAddr> = Subset::try_from_val(ip).expect("ok");
     assert_eq!(ip_sub, ip);
-    assert_eq!(ip, ip_sub);
 
     let sock = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8080));
     let sock_sub: Subset<Always<True>, SocketAddr> = Subset::try_from_val(sock).expect("ok");
     assert_eq!(sock_sub, sock);
-    assert_eq!(sock, sock_sub);
 
     let cat = FpCategory::Normal;
     let cat_sub: Subset<Always<True>, FpCategory> = Subset::try_from_val(cat).expect("ok");
     assert_eq!(cat_sub, cat);
-    assert_eq!(cat, cat_sub);
 
     let pin_sub: Subset<Always<True>, PhantomPinned> =
         Subset::try_from_val(PhantomPinned).expect("ok");
     assert_eq!(pin_sub, PhantomPinned);
-    assert_eq!(PhantomPinned, pin_sub);
 }
 
 #[test]
@@ -220,9 +212,7 @@ fn no_std_core_poll_cstr_iter_extra_enum_variants_and_uninhabited_work() {
     // 1. `Poll<T>` comparison, variant matching, and monotonic `UnwrapVariant<Ready>` via `NotVariant<Pending>`
     let poll_ok = Subset::<ReadyPos, Poll<i32>>::try_from_val(Poll::Ready(9)).expect("Ready(9)");
     assert_eq!(poll_ok, Poll::Ready(9));
-    assert_eq!(Poll::Ready(9), poll_ok);
     assert!(poll_ok < Poll::<i32>::Pending);
-    assert!(Poll::<i32>::Pending > poll_ok);
     assert!(Subset::<ReadyPos, Poll<i32>>::try_from_val(Poll::Pending).is_err());
 
     // 2. Exhaustive variant matching and unwrapping for `Ordering` / `Bound` / `FpCategory` / `IpAddr` / `SocketAddr`

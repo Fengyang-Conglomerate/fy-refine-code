@@ -1,5 +1,4 @@
-//! Symmetric LHS `PartialEq` / `PartialOrd` forwarding for Rust built-in types compared against [`Subset`],
-//! plus [`Borrow`] / [`PureBorrow`] forwarding from built-in and custom carriers (including arbitrarily nested [`Subset`]) to `str`, `[Elem]`, and refined DST slices.
+//! [`Borrow`] / [`PureBorrow`] forwarding from built-in and custom carriers (including arbitrarily nested [`Subset`]) to `str`, `[Elem]`, and refined DST slices.
 
 use core::borrow::Borrow;
 
@@ -18,59 +17,6 @@ mod sealed {
     impl<Elem> SliceCompatBase<Elem> for SliceView<Elem> {}
     impl<Elem, const N: usize> SliceCompatBase<Elem> for ArrayView<Elem, N> {}
 }
-
-impl_rhs_subset_ord!(
-    (),
-    bool,
-    char,
-    str,
-    u8,
-    u16,
-    u32,
-    u64,
-    u128,
-    usize,
-    i8,
-    i16,
-    i32,
-    i64,
-    i128,
-    isize
-);
-
-impl_rhs_subset_generic_ord!([T][T]);
-impl_rhs_subset_generic_ord!([T, const N: usize] [T; N]);
-
-// Note: `&T` is `#[fundamental]`, so a generic LHS impl for `&T` violates orphan rules (`E0210`); add symmetric forwarding for common concrete reference forms (such as `"lit" == sub_string` and `&[u8] == sub_vec`).
-impl_rhs_subset_generic_ord!(['a] &'a str);
-impl_rhs_subset_generic_ord!(['a, T] &'a [T]);
-impl_rhs_subset_generic_ord!(['a, T, const N: usize] &'a [T; N]);
-
-macro_rules! impl_ref_prim_rhs_subset_ord {
-    ($($T:ty),+ $(,)?) => {
-        $(
-            impl_rhs_subset_generic_ord!(['a] &'a $T);
-        )+
-    };
-}
-
-impl_ref_prim_rhs_subset_ord!(
-    (),
-    bool,
-    char,
-    u8,
-    u16,
-    u32,
-    u64,
-    u128,
-    usize,
-    i8,
-    i16,
-    i32,
-    i64,
-    i128,
-    isize
-);
 
 // Generic sized text carriers (`String`, `Box<str>`, `Rc<str>`, `Arc<str>`, `Cow<str>`, `&str`, custom stack strings, and arbitrarily nested `Subset`) uniformly borrow `&str` with zero allocation.
 impl<P: PredOnView<T>, T: HasView> Borrow<str> for Subset<P, T>
@@ -306,26 +252,3 @@ where
     Subset<InnerP2, Subset<InnerP1, InnerT>>: PureBorrow<Subset<Q2, Subset<Q1, [Elem]>>>,
 {
 }
-
-macro_rules! impl_tuple_rhs_subset_ord {
-    ($( ( [$($L:ident),*], $Last:ident ) ),+ $(,)?) => {
-        $(
-            impl_rhs_subset_generic_ord!([$($L,)* $Last: ?Sized] ($($L,)* $Last,));
-        )+
-    };
-}
-
-impl_tuple_rhs_subset_ord!(
-    ([], L0),
-    ([L0], L1),
-    ([L0, L1], L2),
-    ([L0, L1, L2], L3),
-    ([L0, L1, L2, L3], L4),
-    ([L0, L1, L2, L3, L4], L5),
-    ([L0, L1, L2, L3, L4, L5], L6),
-    ([L0, L1, L2, L3, L4, L5, L6], L7),
-    ([L0, L1, L2, L3, L4, L5, L6, L7], L8),
-    ([L0, L1, L2, L3, L4, L5, L6, L7, L8], L9),
-    ([L0, L1, L2, L3, L4, L5, L6, L7, L8, L9], L10),
-    ([L0, L1, L2, L3, L4, L5, L6, L7, L8, L9, L10], L11),
-);

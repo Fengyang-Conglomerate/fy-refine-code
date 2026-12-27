@@ -313,10 +313,10 @@ mod tests {
             {
                 assert!(*Proj::<0>::call(sub_unsized) > 0);
                 assert!(!Proj::<1>::call(sub_unsized).is_empty());
-                assert!(unsized_a == sub_unsized);
+                assert!(unsized_a.pure_eq(sub_unsized));
                 assert!(sub_unsized == unsized_a);
                 let _ = sub_unsized.partial_cmp(unsized_b);
-                let _ = unsized_b.partial_cmp(sub_unsized);
+                let _ = unsized_b.pure_cmp(sub_unsized);
             }
         }
 
