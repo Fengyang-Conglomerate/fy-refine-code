@@ -34,7 +34,7 @@ pub(crate) fn expand_pure_drop(input: &DeriveInput) -> Result<TokenStream> {
         // SAFETY: The compile-time blanket `Drop` conflict guard proves this type has no custom
         // `impl Drop`, and all fields implement `PureDrop`, so dropping always terminates without
         // panicking or external side effects.
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         unsafe impl #impl_generics #core_path::pure::ty::PureDrop
             for #ident #ty_generics #merged_where
         {}
@@ -44,7 +44,7 @@ pub(crate) fn expand_pure_drop(input: &DeriveInput) -> Result<TokenStream> {
             trait __FyAssertNoCustomDrop {}
             #[allow(drop_bounds)]
             impl<__FyT: ?::core::marker::Sized + ::core::ops::Drop> __FyAssertNoCustomDrop for __FyT {}
-            #[allow(deprecated)]
+            #[allow(deprecated, non_camel_case_types)]
             impl #guard_impl_generics __FyAssertNoCustomDrop for #ident #ty_generics #guard_where {}
             #concrete_assert
         };

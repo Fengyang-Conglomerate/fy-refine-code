@@ -76,21 +76,22 @@ pub use crate::func::subset::{
 
 // 6. Comparison, symmetric four-state range, length, indexing, projection, slice, integer, float, ASCII/char, and collection combinators
 pub use crate::func::ascii::{
-    AsBytes, EqIgnoreAsciiCaseConst, EqIgnoreAsciiCaseRef, EqIgnoreAsciiCaseRefFork,
+    AsBytes, EqByte, EqIgnoreAsciiCaseConst, EqIgnoreAsciiCaseRef, EqIgnoreAsciiCaseRefFork,
     EqIgnoreAsciiCaseRefPair, IsAsciiAlphabetic, IsAsciiAlphanumeric, IsAsciiByte, IsAsciiControl,
     IsAsciiDigit, IsAsciiGraphic, IsAsciiHexdigit, IsAsciiLowercase, IsAsciiPunctuation,
-    IsAsciiStr, IsAsciiUppercase, IsAsciiWhitespace, NeIgnoreAsciiCaseConst, NeIgnoreAsciiCaseRef,
-    NeIgnoreAsciiCaseRefFork, NeIgnoreAsciiCaseRefPair, NoAsciiLowercase, NoAsciiUppercase,
-    ToAsciiLowercase, ToAsciiUppercase,
+    IsAsciiStr, IsAsciiTrimmed, IsAsciiUppercase, IsAsciiWhitespace, NeByte,
+    NeIgnoreAsciiCaseConst, NeIgnoreAsciiCaseRef, NeIgnoreAsciiCaseRefFork,
+    NeIgnoreAsciiCaseRefPair, NoAsciiLowercase, NoAsciiUppercase, ToAsciiLowercase,
+    ToAsciiUppercase,
 };
 pub use crate::func::char::{
-    IsAsciiAlphabeticChar, IsAsciiAlphanumericChar, IsAsciiChar, IsAsciiControlChar,
+    EqChar, IsAsciiAlphabeticChar, IsAsciiAlphanumericChar, IsAsciiChar, IsAsciiControlChar,
     IsAsciiDigitChar, IsAsciiGraphicChar, IsAsciiHexdigitChar, IsAsciiLowercaseChar,
-    IsAsciiPunctuationChar, IsAsciiUppercaseChar, IsAsciiWhitespaceChar, IsUnicodeAlphabetic,
-    IsUnicodeAlphanumeric, IsUnicodeControl, IsUnicodeLowercase, IsUnicodeNumeric,
-    IsUnicodeUppercase, IsUnicodeWhitespace, NoUnicodeLowercase, NoUnicodeUppercase,
-    NotUnicodeAlphabetic, NotUnicodeAlphanumeric, NotUnicodeControl, NotUnicodeLowercase,
-    NotUnicodeNumeric, NotUnicodeUppercase, NotUnicodeWhitespace,
+    IsAsciiPunctuationChar, IsAsciiUppercaseChar, IsAsciiWhitespaceChar, IsTrimmed,
+    IsUnicodeAlphabetic, IsUnicodeAlphanumeric, IsUnicodeControl, IsUnicodeLowercase,
+    IsUnicodeNumeric, IsUnicodeUppercase, IsUnicodeWhitespace, NeChar, NoUnicodeLowercase,
+    NoUnicodeUppercase, NotUnicodeAlphabetic, NotUnicodeAlphanumeric, NotUnicodeControl,
+    NotUnicodeLowercase, NotUnicodeNumeric, NotUnicodeUppercase, NotUnicodeWhitespace,
 };
 pub use crate::func::cmp::{
     Cmp0, CmpConst, CmpFork, CmpPair, CmpRef, CmpRefFork, CmpRefPair, CmpVal, Eq0, EqConst, EqFork,
@@ -109,17 +110,22 @@ pub use crate::func::float::{
 };
 #[cfg(feature = "alloc")]
 pub use crate::func::index::HasNonEmptyDeque;
-pub use crate::func::index::{HasNonEmptySlice, Index, TryIndex};
+pub use crate::func::index::{
+    HasNonEmptyRawSlice, HasNonEmptySlice, Index, IndexFromEnd, IndexLast, RawSliceCarrier,
+    TryIndex,
+};
 pub use crate::func::int::{
     AbsDiffRef, CountOnes, CountZeros, IsEven, IsMultipleOf, IsOdd, IsPowerOfTwo, LeadingZeros,
     NotMultipleOf, NotPowerOfTwo, TrailingZeros,
 };
 pub use crate::func::iter::{
     AllBytes, AllChars, AllElems, AllElemsDistinct, AnyByte, AnyChar, AnyElem, Bytes, Chars, Elems,
-    IsElemsSortedBy, IterAll, IterAllDistinct, IterAny, IterCount, IterEnumerate, IterFilter,
-    IterFirst, IterFold, IterIsEmpty, IterIsNonEmpty, IterIsSortedBy, IterLast, IterMap, IterNth,
-    IterPairs, IterSkip, IterSkipWhile, IterTake, IterTakeWhile, IterWindows2, IterZip, SplitByte,
-    SplitChar,
+    IsElemsSortedBy, IterAll, IterAllDistinct, IterAny, IterCount, IterCountEq, IterCountGe,
+    IterCountGt, IterCountInRangeClosedClosed, IterCountInRangeClosedOpen,
+    IterCountInRangeOpenClosed, IterCountInRangeOpenOpen, IterCountLe, IterCountLt, IterCountNe,
+    IterEnumerate, IterFilter, IterFirst, IterFold, IterIsEmpty, IterIsNonEmpty, IterIsSortedBy,
+    IterLast, IterMap, IterNth, IterPairs, IterSkip, IterSkipWhile, IterSplitBefore, IterTake,
+    IterTakeWhile, IterWindows2, IterZip, SplitByte, SplitChar,
 };
 pub use crate::func::len::{
     IsEmpty, IsNonEmpty, Len, LenEq, LenGe, LenGt, LenInRangeClosedClosed, LenInRangeClosedOpen,
@@ -132,12 +138,13 @@ pub use crate::func::path::{
 };
 pub use crate::func::proj::Proj;
 pub use crate::func::slice::{
-    ContainsElem, EndsWithByte, First, Last, SplitFirst, SplitLast, StartsWithByte, Subslice,
-    SubsliceFrom, SubsliceTo,
+    ContainsElem, EndsWithByte, EndsWithChar, First, FirstByte, FirstChar, Last, LastByte,
+    LastChar, RSplitOnceByte, RSplitOnceChar, SplitFirst, SplitLast, SplitOnceByte, SplitOnceChar,
+    StartsWithByte, StartsWithChar, Subslice, SubsliceFrom, SubsliceTo,
 };
 
-// 7. Flat declarative combinator macros and optional derive macros
-pub use crate::{and_fork, and_then, or_fork, then};
+// 7. Flat declarative combinator macros, constant-definition macros, and optional derive macros
+pub use crate::{and_fork, and_then, define_const_str, define_const_val, or_fork, then};
 
 #[cfg(feature = "macros")]
-pub use crate::{PureClone, PureDrop, PureEq, PureHash, PureOrd, PureView};
+pub use fy_refine_macro::{PureClone, PureDrop, PureEq, PureHash, PureOrd, PureView};

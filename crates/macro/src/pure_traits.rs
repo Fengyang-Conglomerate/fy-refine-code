@@ -52,7 +52,7 @@ impl<'a> SupportedData<'a> {
 }
 
 /// Parses and validates container-level attributes (also rejecting `union` and misused
-/// `no_by_val` / `module` attributes).
+/// `no_by_val` / `module` / `cross_carrier` attributes).
 pub(super) fn parse_and_validate<'a>(
     input: &'a DeriveInput,
     macro_name: &str,
@@ -60,6 +60,7 @@ pub(super) fn parse_and_validate<'a>(
     let data = SupportedData::from_input(input, macro_name)?;
     let attrs = ContainerAttrs::parse(&input.attrs)?;
     attrs.validate_for_data(&input.data)?;
+    attrs.validate_cross_carrier(&input.generics)?;
     Ok((attrs, data))
 }
 

@@ -14,10 +14,15 @@
 //!   intervals, white-box interval-based ASCII/character classification, compile-time exhaustive
 //!   enum `Match`, dependent refinement (`RefineIf`/`AndThen`), and `no_std` zero-allocation pure
 //!   stream operators;
-//! - **Out-of-the-box derive macros** (with the `macros` feature): `PureView`, `PureDrop`,
-//!   `PureClone`, `PureEq`, `PureOrd`, `PureHash`;
-//! - **Flat declarative combinator macros**: [`and_fork!`], [`or_fork!`], [`then!`], [`and_then!`]
-//!   (expanding to existing core white-box types with zero wrapper types and native exact-proof support).
+//! - **Root-level purity contracts and derive macros**: unconditionally re-exports the five core
+//!   purity traits ([`PureDrop`], [`PureClone`], [`PureEq`], [`PureOrd`], [`PureHash`]) at the
+//!   crate root, and when the `macros` feature is enabled provides `PureView` alongside those five
+//!   zero-`unsafe` derive macros in the orthogonal macro namespace;
+//! - **Flat combinator and constant marker macros**: [`and_fork!`], [`or_fork!`], [`then!`], and
+//!   [`and_then!`] expand to existing core white-box types (zero wrapper types, native exact-proof
+//!   support); declarative macros [`define_const_str!`] and [`define_const_val!`] define
+//!   zero-sized [`ConstVal`](func::constant::ConstVal) compile-time constant marker structs in one
+//!   line.
 //!
 //! # Quick Start
 //!
@@ -30,11 +35,37 @@
 //! let refined = Subset::<NonEmptyPosHead, [i32]>::try_from_ref(&nums[..]).expect("valid");
 //! assert_eq!(refined.as_inner()[0], 42);
 //! ```
+//!
+//! # Engineering Patterns & Idioms
+//!
+//! - **Two-layer monotonic inheritance (`Has*View` + `Has*`)**: define `HasMyView` on the view
+//!   side (recursively covering `Subset<P, C>`) so `BaseFunc` combinators inherit monotonically,
+//!   and define `HasMy` on the carrier side to expose domain methods so outer refined subsets
+//!   automatically inherit all inner capabilities;
+//! - **Paired derives for `Copy` and `#[refine(opaque)]`**: `#[derive(PureClone)]` also generates
+//!   standard `Clone`, so write `#[derive(Copy, PureDrop, PureClone)]` on `Copy` types; when a
+//!   type has `#[refine(opaque)]` fields, derive `PureEq` / `PureOrd` / `PureHash` together and
+//!   never mix in standard `PartialOrd` / `Hash`;
+//! - **`PureView` default namespace and `OptionView::as_view()`**: `PureView` converts the type
+//!   name to `snake_case` for its module name by default (override via `#[refine(module = ...)]`
+//!   on conflicts), and optional field projections can forward inner pure observation views via
+//!   [`pure::view::OptionView::as_view`];
+//! - **Compile-time `const` validation with dual checking**: for compile-time literals, validate
+//!   with a `const fn`, construct at zero cost via
+//!   [`Subset::from_ref_unchecked`](subset::Subset::from_ref_unchecked), and cross-check
+//!   equivalence with [`Subset::try_from_ref`](subset::Subset::try_from_ref) in tests;
+//! - **User-friendly deserialization diagnostics**: for domain-specific error messages, call
+//!   `try_prove_*` inside `#[serde(deserialize_with = "...")]` and map
+//!   [`CheckErr::into_branch`](subset::exact::CheckErr::into_branch) into structured domain
+//!   errors.
 
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-pub use fy_refine_core::{func, pure, subset};
+pub use fy_refine_core::pure::cmp::{PureEq, PureOrd};
+pub use fy_refine_core::pure::hash::PureHash;
+pub use fy_refine_core::pure::ty::{PureClone, PureDrop};
+pub use fy_refine_core::{define_const_str, define_const_val, func, pure, subset};
 
 #[cfg(feature = "macros")]
 pub use fy_refine_macro::{PureClone, PureDrop, PureEq, PureHash, PureOrd, PureView};

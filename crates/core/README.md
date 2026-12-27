@@ -6,9 +6,9 @@
 [![CI](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fengyang-Conglomerate/fy-refine-code/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code/graph/badge.svg)](https://codecov.io/gh/Fengyang-Conglomerate/fy-refine-code)
 [![MSRV](https://img.shields.io/badge/MSRV-1.88%2B%20(Edition%202024)-orange?logo=rust)](https://blog.rust-lang.org/)
-[![no_std](https://img.shields.io/badge/no__std-default-brightgreen)](#feature-flags)
-[![Dependencies](https://img.shields.io/badge/required%20deps-0-brightgreen)](#feature-flags)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![no_std](https://img.shields.io/badge/no__std-default-brightgreen)](https://docs.rs/fy-refine-core)
+[![Dependencies](https://img.shields.io/badge/required%20deps-0-brightgreen)](https://docs.rs/fy-refine-core)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-MIT)
 
 Minimal-dependency core kernel for [`fy-refine`](https://crates.io/crates/fy-refine) (pure `no_std` by default, zero required third-party dependencies).
 
@@ -50,4 +50,4 @@ assert!(matches!(err.into_branch(), OrBranch::Second(_)));
 
 ## License
 
-Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+Dual-licensed under either [Apache-2.0](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-APACHE) or [MIT](https://github.com/Fengyang-Conglomerate/fy-refine-code/blob/main/LICENSE-MIT), at your option.

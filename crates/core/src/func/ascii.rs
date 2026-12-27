@@ -9,80 +9,97 @@
 //! - Zero proliferation of `unsafe` atomic leaf predicates; seamlessly participates in lossless exact decomposition ([`crate::subset::exact`]) and automatic De Morgan negation;
 //! - Exposes full set-inclusion structure to future static solvers (e.g., `IsAsciiLowercase ⊂ IsAsciiAlphabetic ⊂ IsAsciiAlphanumeric ⊂ IsAsciiGraphic ⊂ IsAsciiByte`).
 
-use crate::func::cmp::{EqConst, InRangeClosedClosed};
+use crate::func::branch::IsNoneOr;
+use crate::func::cmp::{EqConst, InRangeClosedClosed, NeConst};
 use crate::func::constant::{Const, U8};
 use crate::func::iter::AllBytes;
-use crate::func::logic::OrFork;
+use crate::func::logic::{AndFork, OrFork};
+use crate::func::slice::{FirstByte, LastByte};
 use crate::func::wire::pair::{Fork, MapPair, UnitRight, WithRightRef};
-use crate::func::wire::single::{Id, Then};
+use crate::func::wire::single::{ByRef, Id, Then};
 use crate::pure::func::PureFunc;
 use crate::pure::pred::{HasNot, Not};
 use crate::pure::ty::{HasBase, IsBase};
 use crate::pure::view::{ArrayView, HasView, SliceView};
 
 // ============================================================================
-// 1. White-box range ASCII byte classification predicates (on `&u8`, transparent `type` aliases)
+// 1. ASCII byte constant comparisons and white-box range classification predicates (supports both by-value `u8` and `&u8` / `&Subset<P, u8>`)
 // ============================================================================
 
-/// 7-bit ASCII byte predicate alias: `0x00..=0x7F` (strictly equivalent to `u8::is_ascii`).
-pub type IsAsciiByte = InRangeClosedClosed<Const<U8<0x00>>, Const<U8<0x7F>>>;
+/// Predicate alias checking that a byte equals compile-time constant `B` (supports by-value `u8`, shared `&u8`, and any refinement subset projecting to a `u8` view; negation: [`NeByte<B>`]).
+pub type EqByte<const B: u8> = ByRef<EqConst<Const<U8<B>>>>;
 
-/// ASCII decimal digit byte predicate alias: `'0'..='9'` (strictly equivalent to `u8::is_ascii_digit`).
-pub type IsAsciiDigit = InRangeClosedClosed<Const<U8<b'0'>>, Const<U8<b'9'>>>;
+/// Predicate alias checking that a byte does not equal compile-time constant `B` (supports by-value `u8`, shared `&u8`, and any refinement subset projecting to a `u8` view; negation: [`EqByte<B>`]).
+pub type NeByte<const B: u8> = ByRef<NeConst<Const<U8<B>>>>;
 
-/// ASCII uppercase letter byte predicate alias: `'A'..='Z'` (strictly equivalent to `u8::is_ascii_uppercase`).
+/// 7-bit ASCII byte predicate alias: `0x00..=0x7F` (strictly equivalent to `u8::is_ascii`, supports both by-value `u8` and `&u8`).
+pub type IsAsciiByte = ByRef<InRangeClosedClosed<Const<U8<0x00>>, Const<U8<0x7F>>>>;
+
+/// ASCII decimal digit byte predicate alias: `'0'..='9'` (strictly equivalent to `u8::is_ascii_digit`, supports both by-value `u8` and `&u8`).
+pub type IsAsciiDigit = ByRef<InRangeClosedClosed<Const<U8<b'0'>>, Const<U8<b'9'>>>>;
+
+/// ASCII uppercase letter byte predicate alias: `'A'..='Z'` (strictly equivalent to `u8::is_ascii_uppercase`, supports both by-value `u8` and `&u8`).
 ///
 /// Note: uppercase and lowercase are mutually exclusive, not complementary (digits, punctuation, hyphens, etc. return `false` for both).
 /// To verify that an entire string is normalized to lowercase while still allowing digits/symbols, use [`NoAsciiUppercase`] (`AllBytes<Not<IsAsciiUppercase>>`) rather than `AllBytes<IsAsciiLowercase>`.
-pub type IsAsciiUppercase = InRangeClosedClosed<Const<U8<b'A'>>, Const<U8<b'Z'>>>;
+pub type IsAsciiUppercase = ByRef<InRangeClosedClosed<Const<U8<b'A'>>, Const<U8<b'Z'>>>>;
 
-/// ASCII lowercase letter byte predicate alias: `'a'..='z'` (strictly equivalent to `u8::is_ascii_lowercase`).
+/// ASCII lowercase letter byte predicate alias: `'a'..='z'` (strictly equivalent to `u8::is_ascii_lowercase`, supports both by-value `u8` and `&u8`).
 ///
 /// Note: uppercase and lowercase are mutually exclusive, not complementary. To verify that an entire string is normalized to uppercase while allowing digits/symbols, use [`NoAsciiLowercase`] (`AllBytes<Not<IsAsciiLowercase>>`).
-pub type IsAsciiLowercase = InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>;
+pub type IsAsciiLowercase = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
 
-/// ASCII alphabetic byte predicate alias: `'A'..='Z' | 'a'..='z'` (strictly equivalent to `u8::is_ascii_alphabetic`).
+/// ASCII alphabetic byte predicate alias: `'A'..='Z' | 'a'..='z'` (strictly equivalent to `u8::is_ascii_alphabetic`, supports both by-value `u8` and `&u8`).
 pub type IsAsciiAlphabetic = OrFork<IsAsciiUppercase, IsAsciiLowercase>;
 
-/// ASCII alphanumeric byte predicate alias: `'A'..='Z' | 'a'..='z' | '0'..='9'` (strictly equivalent to `u8::is_ascii_alphanumeric`).
+/// ASCII alphanumeric byte predicate alias: `'A'..='Z' | 'a'..='z' | '0'..='9'` (strictly equivalent to `u8::is_ascii_alphanumeric`, supports both by-value `u8` and `&u8`).
 pub type IsAsciiAlphanumeric = OrFork<IsAsciiAlphabetic, IsAsciiDigit>;
 
-/// ASCII hexadecimal digit byte predicate alias: `'0'..='9' | 'A'..='F' | 'a'..='f'` (strictly equivalent to `u8::is_ascii_hexdigit`).
+/// ASCII hexadecimal digit byte predicate alias: `'0'..='9' | 'A'..='F' | 'a'..='f'` (strictly equivalent to `u8::is_ascii_hexdigit`, supports both by-value `u8` and `&u8`).
 pub type IsAsciiHexdigit = OrFork<
     IsAsciiDigit,
     OrFork<
-        InRangeClosedClosed<Const<U8<b'A'>>, Const<U8<b'F'>>>,
-        InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'f'>>>,
+        ByRef<InRangeClosedClosed<Const<U8<b'A'>>, Const<U8<b'F'>>>>,
+        ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'f'>>>>,
     >,
 >;
 
-/// ASCII control byte predicate alias: `0x00..=0x1F | 0x7F` (strictly equivalent to `u8::is_ascii_control`).
+/// ASCII control byte predicate alias: `0x00..=0x1F | 0x7F` (strictly equivalent to `u8::is_ascii_control`, supports both by-value `u8` and `&u8`).
 pub type IsAsciiControl =
-    OrFork<InRangeClosedClosed<Const<U8<0x00>>, Const<U8<0x1F>>>, EqConst<Const<U8<0x7F>>>>;
+    OrFork<ByRef<InRangeClosedClosed<Const<U8<0x00>>, Const<U8<0x1F>>>>, EqByte<0x7F>>;
 
-/// ASCII graphic byte predicate alias: `0x21..=0x7E` (strictly equivalent to `u8::is_ascii_graphic`).
-pub type IsAsciiGraphic = InRangeClosedClosed<Const<U8<0x21>>, Const<U8<0x7E>>>;
+/// ASCII graphic byte predicate alias: `0x21..=0x7E` (strictly equivalent to `u8::is_ascii_graphic`, supports both by-value `u8` and `&u8`).
+pub type IsAsciiGraphic = ByRef<InRangeClosedClosed<Const<U8<0x21>>, Const<U8<0x7E>>>>;
 
-/// ASCII punctuation byte predicate alias: `0x21..=0x2F | 0x3A..=0x40 | 0x5B..=0x60 | 0x7B..=0x7E` (strictly equivalent to `u8::is_ascii_punctuation`).
+/// ASCII punctuation byte predicate alias: `0x21..=0x2F | 0x3A..=0x40 | 0x5B..=0x60 | 0x7B..=0x7E` (strictly equivalent to `u8::is_ascii_punctuation`, supports both by-value `u8` and `&u8`).
 pub type IsAsciiPunctuation = OrFork<
     OrFork<
-        InRangeClosedClosed<Const<U8<0x21>>, Const<U8<0x2F>>>,
-        InRangeClosedClosed<Const<U8<0x3A>>, Const<U8<0x40>>>,
+        ByRef<InRangeClosedClosed<Const<U8<0x21>>, Const<U8<0x2F>>>>,
+        ByRef<InRangeClosedClosed<Const<U8<0x3A>>, Const<U8<0x40>>>>,
     >,
     OrFork<
-        InRangeClosedClosed<Const<U8<0x5B>>, Const<U8<0x60>>>,
-        InRangeClosedClosed<Const<U8<0x7B>>, Const<U8<0x7E>>>,
+        ByRef<InRangeClosedClosed<Const<U8<0x5B>>, Const<U8<0x60>>>>,
+        ByRef<InRangeClosedClosed<Const<U8<0x7B>>, Const<U8<0x7E>>>>,
     >,
 >;
 
-/// ASCII whitespace byte predicate alias: `'\t' | '\n' | 0x0C | '\r' | ' '` (strictly equivalent to `u8::is_ascii_whitespace`).
+/// ASCII whitespace byte predicate alias: `'\t' | '\n' | 0x0C | '\r' | ' '` (strictly equivalent to `u8::is_ascii_whitespace`, supports both by-value `u8` and `&u8`).
 pub type IsAsciiWhitespace = OrFork<
-    OrFork<EqConst<Const<U8<b'\t'>>>, EqConst<Const<U8<b'\n'>>>>,
-    OrFork<EqConst<Const<U8<0x0C>>>, OrFork<EqConst<Const<U8<b'\r'>>>, EqConst<Const<U8<b' '>>>>>,
+    OrFork<EqByte<b'\t'>, EqByte<b'\n'>>,
+    OrFork<EqByte<0x0C>, OrFork<EqByte<b'\r'>, EqByte<b' '>>>,
 >;
 
 /// Predicate alias checking that an entire text or byte sequence consists solely of 7-bit ASCII bytes (vacuously `true` for empty sequences).
 pub type IsAsciiStr = AllBytes<IsAsciiByte>;
+
+/// Predicate alias checking that a text or byte sequence has no leading or trailing ASCII whitespace (`O(1)`, inspects at most the first and last bytes; strictly equivalent to `str::trim_ascii() == s`; `true` for empty sequences).
+///
+/// Covers `str`, `String`, `[u8]`, `[u8; N]`, `Vec<u8>`, `CStr`, and arbitrary nested `Subset` layers;
+/// on short-circuit failure, [`CheckErr::into_branch`](crate::subset::exact::CheckErr::into_branch) distinguishes leading whitespace (`OrBranch::First`) from trailing whitespace (`OrBranch::Second`).
+pub type IsAsciiTrimmed = AndFork<
+    Then<FirstByte, IsNoneOr<Not<IsAsciiWhitespace>>>,
+    Then<LastByte, IsNoneOr<Not<IsAsciiWhitespace>>>,
+>;
 
 /// Predicate alias checking that an entire text or byte sequence contains no ASCII uppercase letters (`AllBytes<Not<IsAsciiUppercase>>`; vacuously `true` for empty sequences).
 ///
@@ -421,22 +438,29 @@ mod tests {
     use crate::pure::pred::Not;
 
     use super::{
-        AsBytes, EqIgnoreAsciiCaseConst, EqIgnoreAsciiCaseRef, IsAsciiAlphabetic,
+        AsBytes, EqByte, EqIgnoreAsciiCaseConst, EqIgnoreAsciiCaseRef, IsAsciiAlphabetic,
         IsAsciiAlphanumeric, IsAsciiByte, IsAsciiControl, IsAsciiDigit, IsAsciiGraphic,
-        IsAsciiHexdigit, IsAsciiLowercase, IsAsciiPunctuation, IsAsciiStr, IsAsciiUppercase,
-        IsAsciiWhitespace, NeIgnoreAsciiCaseConst, NeIgnoreAsciiCaseRef, NoAsciiLowercase,
-        NoAsciiUppercase, ToAsciiLowercase, ToAsciiUppercase,
+        IsAsciiHexdigit, IsAsciiLowercase, IsAsciiPunctuation, IsAsciiStr, IsAsciiTrimmed,
+        IsAsciiUppercase, IsAsciiWhitespace, NeByte, NeIgnoreAsciiCaseConst, NeIgnoreAsciiCaseRef,
+        NoAsciiLowercase, NoAsciiUppercase, ToAsciiLowercase, ToAsciiUppercase,
     };
 
     #[test]
     fn all_11_ascii_range_aliases_match_std_u8_on_all_256_bytes() {
         for b in 0_u8..=255_u8 {
             assert_eq!(IsAsciiByte::call(&b), b.is_ascii(), "byte {b}");
+            assert_eq!(IsAsciiByte::call(b), b.is_ascii(), "val byte {b}");
             assert_eq!(IsAsciiDigit::call(&b), b.is_ascii_digit(), "byte {b}");
+            assert_eq!(IsAsciiDigit::call(b), b.is_ascii_digit(), "val byte {b}");
             assert_eq!(
                 IsAsciiUppercase::call(&b),
                 b.is_ascii_uppercase(),
                 "byte {b}"
+            );
+            assert_eq!(
+                IsAsciiUppercase::call(b),
+                b.is_ascii_uppercase(),
+                "val byte {b}"
             );
             assert_eq!(
                 IsAsciiLowercase::call(&b),
@@ -444,29 +468,78 @@ mod tests {
                 "byte {b}"
             );
             assert_eq!(
+                IsAsciiLowercase::call(b),
+                b.is_ascii_lowercase(),
+                "val byte {b}"
+            );
+            assert_eq!(
                 IsAsciiAlphabetic::call(&b),
                 b.is_ascii_alphabetic(),
                 "byte {b}"
+            );
+            assert_eq!(
+                IsAsciiAlphabetic::call(b),
+                b.is_ascii_alphabetic(),
+                "val byte {b}"
             );
             assert_eq!(
                 IsAsciiAlphanumeric::call(&b),
                 b.is_ascii_alphanumeric(),
                 "byte {b}"
             );
+            assert_eq!(
+                IsAsciiAlphanumeric::call(b),
+                b.is_ascii_alphanumeric(),
+                "val byte {b}"
+            );
             assert_eq!(IsAsciiHexdigit::call(&b), b.is_ascii_hexdigit(), "byte {b}");
+            assert_eq!(
+                IsAsciiHexdigit::call(b),
+                b.is_ascii_hexdigit(),
+                "val byte {b}"
+            );
             assert_eq!(IsAsciiControl::call(&b), b.is_ascii_control(), "byte {b}");
+            assert_eq!(
+                IsAsciiControl::call(b),
+                b.is_ascii_control(),
+                "val byte {b}"
+            );
             assert_eq!(IsAsciiGraphic::call(&b), b.is_ascii_graphic(), "byte {b}");
+            assert_eq!(
+                IsAsciiGraphic::call(b),
+                b.is_ascii_graphic(),
+                "val byte {b}"
+            );
             assert_eq!(
                 IsAsciiPunctuation::call(&b),
                 b.is_ascii_punctuation(),
                 "byte {b}"
             );
             assert_eq!(
+                IsAsciiPunctuation::call(b),
+                b.is_ascii_punctuation(),
+                "val byte {b}"
+            );
+            assert_eq!(
                 IsAsciiWhitespace::call(&b),
                 b.is_ascii_whitespace(),
                 "byte {b}"
             );
+            assert_eq!(
+                IsAsciiWhitespace::call(b),
+                b.is_ascii_whitespace(),
+                "val byte {b}"
+            );
         }
+        // Directly chain by-value `IsAsciiLowercase` after case conversion (without manual `ByRef`) and decompose exact proof
+        assert!(Then::<ToAsciiLowercase, IsAsciiLowercase>::call(&b'A'));
+        assert!(!Then::<ToAsciiLowercase, IsAsciiLowercase>::call(&b'9'));
+        let proof = crate::subset::Subset::<IsAsciiAlphabetic, u8>::try_prove_val(b'z')
+            .expect("lowercase ascii byte");
+        assert!(matches!(
+            proof.into_branch(),
+            crate::subset::exact::OrBranch::Second(_)
+        ));
     }
 
     #[test]
@@ -503,5 +576,35 @@ mod tests {
 
         assert!(DistinctIgnoreCase::call("en-fonipa-nedis"));
         assert!(!DistinctIgnoreCase::call("en-FonIPA-nedis-fonipa"));
+
+        // `EqByte` / `NeByte` support both by-value `u8` and shared `&u8` and are strict complements
+        let _: fn(Not<EqByte<b'-'>>) -> NeByte<b'-'> = |x| x;
+        let _: fn(Not<NeByte<b'-'>>) -> EqByte<b'-'> = |x| x;
+        assert!(EqByte::<b'-'>::call(b'-'));
+        assert!(EqByte::<b'-'>::call(&b'-'));
+        assert!(NeByte::<b'-'>::call(b'_'));
+        assert!(NeByte::<b'-'>::call(&b'_'));
+        assert!(crate::subset::Subset::<EqByte<b'A'>, u8>::try_from_val(b'A').is_ok());
+
+        // `IsAsciiTrimmed` O(1) validation (distinguishes leading vs trailing ASCII whitespace, supports `str` and `[u8]`, does not misclassify non-ASCII Unicode whitespace)
+        assert!(IsAsciiTrimmed::call(""));
+        assert!(IsAsciiTrimmed::call("a b"));
+        assert!(IsAsciiTrimmed::call("\u{3000}abc"));
+        assert!(IsAsciiTrimmed::call(&b"ok"[..]));
+        assert!(!IsAsciiTrimmed::call(" abc"));
+        assert!(!IsAsciiTrimmed::call("abc\n"));
+        assert!(!IsAsciiTrimmed::call(&b"\tabc"[..]));
+        let err_lead = crate::subset::Subset::<IsAsciiTrimmed, str>::try_from_ref(" abc")
+            .expect_err("leading ascii ws");
+        assert!(matches!(
+            err_lead.into_branch(),
+            crate::subset::exact::OrBranch::First(_)
+        ));
+        let err_trail = crate::subset::Subset::<IsAsciiTrimmed, str>::try_from_ref("abc ")
+            .expect_err("trailing ascii ws");
+        assert!(matches!(
+            err_trail.into_branch(),
+            crate::subset::exact::OrBranch::Second(_)
+        ));
     }
 }

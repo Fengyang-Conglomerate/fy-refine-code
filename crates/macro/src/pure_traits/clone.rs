@@ -34,7 +34,7 @@ pub(crate) fn expand_pure_clone(input: &DeriveInput) -> Result<TokenStream> {
     let clone_body = gen_clone_body(&data);
 
     Ok(quote! {
-        #[allow(clippy::expl_impl_clone_on_copy, deprecated, unreachable_code)]
+        #[allow(clippy::expl_impl_clone_on_copy, deprecated, non_camel_case_types, unreachable_code)]
         impl #impl_generics ::core::clone::Clone for #ident #ty_generics #clone_where {
             #[inline]
             fn clone(&self) -> Self {
@@ -46,7 +46,7 @@ pub(crate) fn expand_pure_clone(input: &DeriveInput) -> Result<TokenStream> {
         // `PureClone`, while the `PureClone: PureDrop` supertrait statically requires the
         // container itself to implement `PureDrop`, guaranteeing that both `clone` and `clone_from`
         // old-value drops terminate without side effects and preserve pure observation semantics.
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         unsafe impl #impl_generics #core_path::pure::ty::PureClone
             for #ident #ty_generics #pure_where
         {}

@@ -10,7 +10,10 @@
 //!   - `#[refine(module = custom_mod)]`: custom name for the generated field/variant namespace
 //!     module (defaults to `snake_case` of the type name);
 //!   - `#[refine(no_by_val)]`: enums only; skips generating by-value `HasVariants` /
-//!     `VariantCheck` / `VariantExtract` / `VariantInject` (for enums with a custom `Drop`).
+//!     `VariantCheck` / `VariantExtract` / `VariantInject` (for enums with a custom `Drop`);
+//!   - `#[refine(cross_carrier)]`: generic types only; enables cross-carrier heterogeneous
+//!     generic comparison for `PureEq` / `PureOrd` (generating `BaseEq<View<R>, L, R>`,
+//!     `PartialEq<Self<R>>`, `BaseOrd<View<R>, L, R>`, and `PartialOrd<Self<R>>`).
 //! - **Variant-level (`enum` variants)**:
 //!   - `#[refine(opaque)]`: suppresses pure observation and by-value payload extraction for the
 //!     variant (still emits `BaseVariantCheck`/`VariantCheck`, variant marker, and `VariantInject`
@@ -20,7 +23,7 @@
 //!     and pure hashing (for interior-mutable fields such as `Cell`, `RefCell`, or caches).
 
 use proc_macro2::Span;
-use syn::{Attribute, Data, Error, Fields, Ident, Path, Result};
+use syn::{Attribute, Data, Error, Fields, Generics, Ident, Path, Result};
 
 /// Container-level `#[refine(...)]` configuration.
 #[derive(Default)]
@@ -37,6 +40,10 @@ pub(crate) struct ContainerAttrs {
     pub(crate) no_by_val_span: Option<Span>,
     /// Span where `module` appeared (for diagnostics when misused on tuple/unit structs).
     pub(crate) module_span: Option<Span>,
+    /// Whether to enable cross-carrier heterogeneous generic comparison in `PureEq` / `PureOrd`.
+    pub(crate) cross_carrier: bool,
+    /// Span where `cross_carrier` appeared (for diagnostics when misused on non-generic types).
+    pub(crate) cross_carrier_span: Option<Span>,
 }
 
 impl ContainerAttrs {
@@ -82,9 +89,20 @@ impl ContainerAttrs {
                             .map_or_else(Span::call_site, Ident::span),
                     );
                     Ok(())
+                } else if meta.path.is_ident("cross_carrier") {
+                    if parsed.cross_carrier {
+                        return Err(meta.error("duplicate `#[refine(cross_carrier)]` attribute"));
+                    }
+                    parsed.cross_carrier = true;
+                    parsed.cross_carrier_span = Some(
+                        meta.path
+                            .get_ident()
+                            .map_or_else(Span::call_site, Ident::span),
+                    );
+                    Ok(())
                 } else {
                     Err(meta.error(
-                        "unsupported container `#[refine(...)]` option; expected one of `crate`, `view`, `module`, `no_by_val`",
+                        "unsupported container `#[refine(...)]` option; expected one of `crate`, `view`, `module`, `no_by_val`, `cross_carrier`",
                     ))
                 }
             })?;
@@ -111,6 +129,22 @@ impl ContainerAttrs {
             }
             Data::Enum(_) | Data::Union(_) => Ok(()),
         }
+    }
+
+    /// Validates that `#[refine(cross_carrier)]` is only used on containers with at least one
+    /// type or `const` generic parameter.
+    pub(crate) fn validate_cross_carrier(&self, generics: &Generics) -> Result<()> {
+        let has_type_or_const =
+            generics.type_params().next().is_some() || generics.const_params().next().is_some();
+        if let Some(span) = self.cross_carrier_span
+            && !has_type_or_const
+        {
+            return Err(Error::new(
+                span,
+                "`#[refine(cross_carrier)]` requires at least one type or `const` generic parameter",
+            ));
+        }
+        Ok(())
     }
 
     /// Rejects enum-only attributes used on structs.

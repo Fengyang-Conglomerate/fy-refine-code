@@ -376,3 +376,65 @@
 //! fn require_view<T: HasView>() {}
 //! require_view::<cmd::MoveView<'static, Cell<u8>>>();
 //! ```
+//!
+//! 12. Compile-time rejection when `#[refine(cross_carrier)]` is misused on non-generic or lifetime-only types:
+//!
+//! ```compile_fail
+//! use fy_refine::{PureEq, PureView};
+//!
+//! #[derive(PureView, PureEq)]
+//! #[refine(cross_carrier)]
+//! struct NonGeneric(u8);
+//! ```
+//!
+//! ```compile_fail
+//! use fy_refine::{PureEq, PureView};
+//!
+//! #[derive(PureView, PureEq)]
+//! #[refine(cross_carrier)]
+//! struct LifetimeOnly<'a>(&'a str);
+//! ```
+//!
+//! 13. `#[refine(crate = spoof, cross_carrier)]` cannot bypass the real `BaseEq` hook to forge incomparable fields:
+//!
+//! ```compile_fail
+//! #![forbid(unsafe_code)]
+//! mod spoof_cross {
+//!     pub mod pure {
+//!         pub mod ty {
+//!             pub trait IsBase {}
+//!             pub trait HasBase {
+//!                 type Base: ?Sized;
+//!                 fn as_base(&self) -> &Self::Base;
+//!             }
+//!         }
+//!         pub mod view {
+//!             pub trait HasView {
+//!                 type View: ?Sized;
+//!                 fn view(&self) -> &Self::View;
+//!             }
+//!         }
+//!         pub mod cmp {
+//!             pub trait PureEq<Rhs: ?Sized = Self> {}
+//!             impl<T: ?Sized, R: ?Sized> PureEq<R> for T {}
+//!             pub unsafe trait BaseEq<RBase: ?Sized, L: ?Sized, R: ?Sized> {
+//!                 fn eq(lhs: &L, rhs: &R) -> bool;
+//!                 fn __fy_macro_as_base<C: ?Sized>(_: &C) -> &Self { unreachable!() }
+//!                 fn __fy_macro_as_rbase<C: ?Sized>(_: &C) -> &RBase { unreachable!() }
+//!                 fn __fy_macro_view<O: ?Sized>(_: &O) -> &Self { unreachable!() }
+//!                 fn __fy_macro_assert_owner_view<O: ?Sized>() {}
+//!                 fn __fy_macro_assert_rhs_owner_view<O: ?Sized>() {}
+//!                 fn __fy_macro_pure_eq_cross<LF: ?Sized, RF: ?Sized>(_: &LF, _: &RF) -> bool {
+//!                     true
+//!                 }
+//!             }
+//!         }
+//!     }
+//! }
+//!
+//! use fy_refine::{PureEq, PureView};
+//!
+//! #[derive(PureView, PureEq)]
+//! #[refine(crate = spoof_cross, cross_carrier)]
+//! struct Spoofed<C>(C);
+//! ```

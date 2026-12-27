@@ -1,11 +1,12 @@
-//! Common slice and ordered-sequence operators: provides head/tail access ([`First`] / [`Last`]), splitting ([`SplitFirst`] / [`SplitLast`]),
+//! Common slice, ordered-sequence, and string boundary/splitting operators: provides head/tail access ([`First`] / [`Last`] / [`FirstByte`] / [`LastByte`] / [`FirstChar`] / [`LastChar`]),
+//! head/tail splitting ([`SplitFirst`] / [`SplitLast`]), single-delimiter splitting ([`SplitOnceByte<SEP>`] / [`RSplitOnceByte<SEP>`] / [`SplitOnceChar<SEP>`] / [`RSplitOnceChar<SEP>`]),
 //! infallible subslicing ([`Subslice<START, END>`] / [`SubsliceFrom<START>`] / [`SubsliceTo<END>`]),
-//! and transparent aliases for leading/trailing byte and element membership checks ([`StartsWithByte<B>`] / [`EndsWithByte<B>`] / [`ContainsElem<C>`]).
+//! and transparent aliases for leading/trailing byte/char and element membership checks ([`StartsWithByte<B>`] / [`EndsWithByte<B>`] / [`StartsWithChar<C>`] / [`EndsWithChar<C>`] / [`ContainsElem<C>`]).
 
-use crate::func::ascii::AsBytes;
+use crate::func::ascii::{AsBytes, BaseAsBytes, EqByte};
 use crate::func::branch::IsSomeAnd;
+use crate::func::char::EqChar;
 use crate::func::cmp::EqConst;
-use crate::func::constant::{Const, U8};
 use crate::func::iter::AnyElem;
 use crate::func::wire::single::Then;
 use crate::pure::func::PureFunc;
@@ -461,11 +462,141 @@ where
     }
 }
 
-/// Predicate alias checking whether a byte/string carrier starts with byte `B` (covers `str` / `String` / `[u8]` / `[u8; N]` / `Vec<u8>` and nested `Subset` layers; returns `false` on empty input).
-pub type StartsWithByte<const B: u8> = Then<AsBytes, Then<First, IsSomeAnd<EqConst<Const<U8<B>>>>>>;
+/// First-character extraction operator for UTF-8 text: `&'a T -> Option<char>` (`O(1)`, decodes only the first code point; automatically penetrates `str` / `String` / `Box<str>` / `Cow<str>` and nested `Subset` layers).
+#[derive(Debug)]
+pub struct FirstChar(());
 
-/// Predicate alias checking whether a byte/string carrier ends with byte `B` (covers `str` / `String` / `[u8]` / `[u8; N]` / `Vec<u8>` and nested `Subset` layers; returns `false` on empty input).
-pub type EndsWithByte<const B: u8> = Then<AsBytes, Then<Last, IsSomeAnd<EqConst<Const<U8<B>>>>>>;
+// SAFETY: `str::chars().next()` decodes at most 1 UTF-8 code point; terminating, deterministic, and side-effect free.
+unsafe impl<'a, T: ?Sized + HasView> PureFunc<&'a T> for FirstChar
+where
+    T::View: HasBase<Base = str>,
+{
+    type Output = Option<char>;
+
+    #[inline]
+    fn call(input: &'a T) -> Option<char> {
+        input.view().as_base().chars().next()
+    }
+}
+
+/// Last-character extraction operator for UTF-8 text: `&'a T -> Option<char>` (`O(1)`, decodes only the last code point in reverse; automatically penetrates `str` / `String` / `Box<str>` / `Cow<str>` and nested `Subset` layers).
+#[derive(Debug)]
+pub struct LastChar(());
+
+// SAFETY: `str::chars().next_back()` decodes at most 1 UTF-8 code point from the end; terminating, deterministic, and side-effect free.
+unsafe impl<'a, T: ?Sized + HasView> PureFunc<&'a T> for LastChar
+where
+    T::View: HasBase<Base = str>,
+{
+    type Output = Option<char>;
+
+    #[inline]
+    fn call(input: &'a T) -> Option<char> {
+        input.view().as_base().chars().next_back()
+    }
+}
+
+/// Single-pass forward split-once operator on byte delimiter `SEP`: `&'a T -> Option<(&'a SliceView<u8>, &'a SliceView<u8>)>` (excludes the delimiter byte; returns `None` if `SEP` is not found).
+///
+/// Covers `str`, `String`, `[u8]`, `[u8; N]`, `Vec<u8>`, `CStr`, and arbitrary nested `Subset` layers; single linear scan, zero heap allocation, and never panics.
+#[derive(Debug)]
+pub struct SplitOnceByte<const SEP: u8>(());
+
+// SAFETY: Reads a read-only byte slice via `BaseAsBytes`, scans once for the first `SEP`, and splits safely via `split_at` + `split_first`; terminating and side-effect free.
+unsafe impl<'a, const SEP: u8, T: ?Sized + HasView> PureFunc<&'a T> for SplitOnceByte<SEP>
+where
+    T::View: HasBase,
+    <T::View as HasBase>::Base: BaseAsBytes,
+{
+    type Output = Option<(&'a SliceView<u8>, &'a SliceView<u8>)>;
+
+    #[inline]
+    fn call(input: &'a T) -> Self::Output {
+        let raw =
+            <<T::View as HasBase>::Base as BaseAsBytes>::as_byte_slice_view(input.view().as_base())
+                .as_raw_slice();
+        let pos = raw.iter().position(|&b| b == SEP)?;
+        let (left, rest) = raw.split_at(pos);
+        let (_, right) = rest.split_first()?;
+        Some((SliceView::from_slice(left), SliceView::from_slice(right)))
+    }
+}
+
+/// Single-pass reverse split-once operator on byte delimiter `SEP`: `&'a T -> Option<(&'a SliceView<u8>, &'a SliceView<u8>)>` (excludes the delimiter byte; returns `None` if `SEP` is not found).
+#[derive(Debug)]
+pub struct RSplitOnceByte<const SEP: u8>(());
+
+// SAFETY: Reads a read-only byte slice via `BaseAsBytes`, scans backwards for the last `SEP`, and splits safely; terminating and side-effect free.
+unsafe impl<'a, const SEP: u8, T: ?Sized + HasView> PureFunc<&'a T> for RSplitOnceByte<SEP>
+where
+    T::View: HasBase,
+    <T::View as HasBase>::Base: BaseAsBytes,
+{
+    type Output = Option<(&'a SliceView<u8>, &'a SliceView<u8>)>;
+
+    #[inline]
+    fn call(input: &'a T) -> Self::Output {
+        let raw =
+            <<T::View as HasBase>::Base as BaseAsBytes>::as_byte_slice_view(input.view().as_base())
+                .as_raw_slice();
+        let pos = raw.iter().rposition(|&b| b == SEP)?;
+        let (left, rest) = raw.split_at(pos);
+        let (_, right) = rest.split_first()?;
+        Some((SliceView::from_slice(left), SliceView::from_slice(right)))
+    }
+}
+
+/// Single-pass forward split-once operator on Unicode character delimiter `SEP` for UTF-8 text: `&'a T -> Option<(&'a str, &'a str)>` (equivalent to `str::split_once(SEP)`).
+#[derive(Debug)]
+pub struct SplitOnceChar<const SEP: char>(());
+
+// SAFETY: `str::split_once(char)` is a pure single-pass UTF-8 scan; terminating, deterministic, and side-effect free.
+unsafe impl<'a, const SEP: char, T: ?Sized + HasView> PureFunc<&'a T> for SplitOnceChar<SEP>
+where
+    T::View: HasBase<Base = str>,
+{
+    type Output = Option<(&'a str, &'a str)>;
+
+    #[inline]
+    fn call(input: &'a T) -> Self::Output {
+        input.view().as_base().split_once(SEP)
+    }
+}
+
+/// Single-pass reverse split-once operator on Unicode character delimiter `SEP` for UTF-8 text: `&'a T -> Option<(&'a str, &'a str)>` (equivalent to `str::rsplit_once(SEP)`).
+#[derive(Debug)]
+pub struct RSplitOnceChar<const SEP: char>(());
+
+// SAFETY: `str::rsplit_once(char)` is a pure single-pass reverse UTF-8 scan; terminating, deterministic, and side-effect free.
+unsafe impl<'a, const SEP: char, T: ?Sized + HasView> PureFunc<&'a T> for RSplitOnceChar<SEP>
+where
+    T::View: HasBase<Base = str>,
+{
+    type Output = Option<(&'a str, &'a str)>;
+
+    #[inline]
+    fn call(input: &'a T) -> Self::Output {
+        input.view().as_base().rsplit_once(SEP)
+    }
+}
+
+/// First-byte view alias for byte sequences or text: `&'a T -> Option<&'a u8>` (`O(1)`, covers `str` / `String` / `[u8]` / `[u8; N]` / `Vec<u8>` / `CStr` / `CString` and nested `Subset` layers; symmetric with [`FirstChar`]).
+pub type FirstByte = Then<AsBytes, First>;
+
+/// Last-byte view alias for byte sequences or text: `&'a T -> Option<&'a u8>` (`O(1)`, covers `str` / `String` / `[u8]` / `[u8; N]` / `Vec<u8>` / `CStr` / `CString` and nested `Subset` layers; symmetric with [`LastChar`]).
+pub type LastByte = Then<AsBytes, Last>;
+
+/// Predicate alias checking whether a byte/string carrier starts with byte `B` (covers `str` / `String` / `[u8]` / `[u8; N]` / `Vec<u8>` / `CStr` / `CString` and nested `Subset` layers; returns `false` on empty input).
+pub type StartsWithByte<const B: u8> = Then<FirstByte, IsSomeAnd<EqByte<B>>>;
+
+/// Predicate alias checking whether a byte/string carrier ends with byte `B` (covers `str` / `String` / `[u8]` / `[u8; N]` / `Vec<u8>` / `CStr` / `CString` and nested `Subset` layers; returns `false` on empty input).
+pub type EndsWithByte<const B: u8> = Then<LastByte, IsSomeAnd<EqByte<B>>>;
+
+/// Predicate alias checking whether a UTF-8 text carrier starts with Unicode character `C` (`O(1)`, decodes only the first code point; covers `str` / `String` / `Box<str>` / `Cow<str>` and nested `Subset` layers; returns `false` on empty strings).
+pub type StartsWithChar<const C: char> = Then<FirstChar, IsSomeAnd<EqChar<C>>>;
+
+/// Predicate alias checking whether a UTF-8 text carrier ends with Unicode character `C` (`O(1)`, decodes only the last code point; covers `str` / `String` / `Box<str>` / `Cow<str>` and nested `Subset` layers; returns `false` on empty strings).
+pub type EndsWithChar<const C: char> = Then<LastChar, IsSomeAnd<EqChar<C>>>;
 
 /// Predicate alias checking whether a sequence contains an element equal to constant `C` (returns `false` on empty sequences).
 pub type ContainsElem<C> = AnyElem<EqConst<C>>;
@@ -482,8 +613,9 @@ mod tests {
     use crate::pure::func::PureFunc;
 
     use super::{
-        ContainsElem, EndsWithByte, First, Last, SplitFirst, SplitLast, StartsWithByte, Subslice,
-        SubsliceFrom, SubsliceTo,
+        ContainsElem, EndsWithByte, EndsWithChar, First, FirstByte, FirstChar, Last, LastByte,
+        LastChar, RSplitOnceByte, RSplitOnceChar, SplitFirst, SplitLast, SplitOnceByte,
+        SplitOnceChar, StartsWithByte, StartsWithChar, Subslice, SubsliceFrom, SubsliceTo,
     };
 
     #[test]
@@ -538,6 +670,77 @@ mod tests {
             Some(2)
         );
         assert_eq!(SubsliceTo::<2>::call(&cells).map(SliceView::len), Some(2));
+    }
+
+    #[test]
+    fn first_last_byte_char_and_split_once_ops_work() {
+        // `FirstByte` / `LastByte` / `FirstChar` / `LastChar` / `StartsWith*` / `EndsWith*`
+        assert_eq!(FirstByte::call(""), None);
+        assert_eq!(LastByte::call(""), None);
+        assert_eq!(FirstByte::call("abc"), Some(&b'a'));
+        assert_eq!(LastByte::call(c"xyz"), Some(&b'z'));
+        assert!(StartsWithByte::<b'x'>::call(c"xyz"));
+        assert!(EndsWithByte::<b'z'>::call(c"xyz"));
+
+        assert_eq!(FirstChar::call(""), None);
+        assert_eq!(LastChar::call(""), None);
+        assert_eq!(FirstChar::call("风羊"), Some('风'));
+        assert_eq!(LastChar::call("风羊"), Some('羊'));
+        assert!(StartsWithChar::<'风'>::call("风羊"));
+        assert!(!StartsWithChar::<'风'>::call(""));
+        assert!(EndsWithChar::<'羊'>::call("风羊"));
+        assert!(!EndsWithChar::<'风'>::call("风羊"));
+
+        // `SplitOnceByte` / `RSplitOnceByte` / `SplitOnceChar` / `RSplitOnceChar` (including CStr, fixed-length arrays, and leading/trailing/consecutive delimiters)
+        assert!(SplitOnceByte::<b'-'>::call("").is_none());
+        assert!(SplitOnceByte::<b'-'>::call("abc").is_none());
+        let (l, r) = SplitOnceByte::<b'-'>::call("a-b-c").expect("has dash");
+        assert_eq!(l.as_raw_slice(), b"a");
+        assert_eq!(r.as_raw_slice(), b"b-c");
+        let (rl, rr) = RSplitOnceByte::<b'-'>::call("a-b-c").expect("has dash");
+        assert_eq!(rl.as_raw_slice(), b"a-b");
+        assert_eq!(rr.as_raw_slice(), b"c");
+        let (el, er) = SplitOnceByte::<b'-'>::call("-").expect("single dash");
+        assert_eq!(el.as_raw_slice(), b"");
+        assert_eq!(er.as_raw_slice(), b"");
+        let (dl, dr) = SplitOnceByte::<b'-'>::call("a--b").expect("double dash");
+        assert_eq!(dl.as_raw_slice(), b"a");
+        assert_eq!(dr.as_raw_slice(), b"-b");
+        let (rdl, rdr) = RSplitOnceByte::<b'-'>::call("a--b").expect("double dash");
+        assert_eq!(rdl.as_raw_slice(), b"a-");
+        assert_eq!(rdr.as_raw_slice(), b"b");
+        let (ll, lr) = SplitOnceByte::<b'-'>::call("-tail").expect("leading dash");
+        assert_eq!(ll.as_raw_slice(), b"");
+        assert_eq!(lr.as_raw_slice(), b"tail");
+        let (tl, tr) = RSplitOnceByte::<b'-'>::call("head-").expect("trailing dash");
+        assert_eq!(tl.as_raw_slice(), b"head");
+        assert_eq!(tr.as_raw_slice(), b"");
+        let (cl, cr) = SplitOnceByte::<b':'>::call(c"k:v").expect("cstr sep");
+        assert_eq!(cl.as_raw_slice(), b"k");
+        assert_eq!(cr.as_raw_slice(), b"v");
+        let (al, ar) = RSplitOnceByte::<b':'>::call(b"a:b:c").expect("array sep");
+        assert_eq!(al.as_raw_slice(), b"a:b");
+        assert_eq!(ar.as_raw_slice(), b"c");
+        assert!(RSplitOnceByte::<b'-'>::call(b"no_sep").is_none());
+
+        assert_eq!(
+            SplitOnceChar::<'/'>::call("owner/repo/sub"),
+            Some(("owner", "repo/sub"))
+        );
+        assert_eq!(
+            RSplitOnceChar::<'/'>::call("owner/repo/sub"),
+            Some(("owner/repo", "sub"))
+        );
+        assert_eq!(SplitOnceChar::<'/'>::call("no-slash"), None);
+        assert_eq!(RSplitOnceChar::<'/'>::call("no-slash"), None);
+        assert_eq!(
+            SplitOnceChar::<'：'>::call("键：值：尾"),
+            Some(("键", "值：尾"))
+        );
+        assert_eq!(
+            RSplitOnceChar::<'：'>::call("键：值：尾"),
+            Some(("键：值", "尾"))
+        );
     }
 
     #[cfg(feature = "alloc")]

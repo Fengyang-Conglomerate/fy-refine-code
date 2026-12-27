@@ -143,7 +143,7 @@ fn expand_named_struct(
             // SAFETY: Projects only field `#field_ident` and reduces it via `HasView::view` to its
             // canonical read-only view without touching any other field; always terminates without
             // side effects and supports non-`'static` lifetimes.
-            #[allow(deprecated, unreachable_code)]
+            #[allow(deprecated, non_camel_case_types, unreachable_code)]
             unsafe impl #impl_params
                 #core_path::pure::func::BaseFunc<#mod_ident::#op_ident, &#lt #view_ident #ty_generics>
                 for #view_ident #ty_generics
@@ -207,7 +207,7 @@ fn expand_tuple_struct(
             // SAFETY: Projects only tuple struct field `#idx` and reduces it via `HasView::view`
             // to its canonical read-only view without touching any other field; always terminates
             // without side effects and penetrates nested `Subset` layers automatically.
-            #[allow(deprecated, unreachable_code)]
+            #[allow(deprecated, non_camel_case_types, unreachable_code)]
             unsafe impl #impl_params
                 #core_path::pure::func::BaseFunc<
                     #core_path::func::proj::Proj<#idx>,

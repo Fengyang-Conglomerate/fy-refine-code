@@ -43,10 +43,12 @@ pub(crate) fn expand_pure_hash(input: &DeriveInput) -> Result<TokenStream> {
     let hash_body = gen_hash_body(ident, &data, &core_path, &c_param)?;
 
     Ok(quote! {
-        // SAFETY: Deterministically delegates non-`opaque` fields to `PureHash::pure_hash` in
-        // strict congruence with `BaseEq` on the same base; the `Hash` impl below delegates
-        // directly to this method so `Subset<P, T>: Borrow<T>` writes identical hash byte sequences.
-        #[allow(deprecated, unreachable_code)]
+        // SAFETY: Deterministically delegates non-`opaque` fields to `PureHash::pure_hash`
+        // (multi-variant enums hash their variant declaration index to stay stable across
+        // cross-carrier monomorphizations) in strict congruence with `BaseEq` on the same base;
+        // the `Hash` impl below delegates directly to this method so `Subset<P, T>: Borrow<T>`
+        // writes identical hash byte sequences.
+        #[allow(deprecated, non_camel_case_types, unreachable_code)]
         unsafe impl #base_impl_params
             #core_path::pure::hash::BaseHash<#c_param>
             for #view_ident #ty_generics
@@ -65,7 +67,7 @@ pub(crate) fn expand_pure_hash(input: &DeriveInput) -> Result<TokenStream> {
             }
         }
 
-        #[allow(deprecated)]
+        #[allow(deprecated, non_camel_case_types)]
         impl #impl_generics ::core::hash::Hash for #ident #ty_generics #std_where {
             #[inline]
             fn hash<#h_param: ::core::hash::Hasher>(&self, state: &mut #h_param) {
@@ -152,17 +154,29 @@ fn gen_enum_hash_body(
             match *__fy_v {}
         });
     }
+    let write_disc = de.variants.len() > 1;
     let mut arms = Vec::with_capacity(de.variants.len());
-    for v in &de.variants {
+    for (idx, v) in de.variants.iter().enumerate() {
+        let disc_stmt = if write_disc {
+            quote!(::core::hash::Hash::hash(&#idx, state);)
+        } else {
+            TokenStream::new()
+        };
         if MemberAttrs::parse(&v.attrs)?.opaque {
             let pat = enum_variant_ignore_pat(ident, v);
-            arms.push(quote!(#pat => {}));
+            let body = if write_disc {
+                disc_stmt
+            } else {
+                quote!(let _ = state;)
+            };
+            arms.push(quote!(#pat => { #body }));
             continue;
         }
-        arms.push(gen_enum_variant_hash_arm(ident, v, core_path, c_param)?);
+        arms.push(gen_enum_variant_hash_arm(
+            ident, v, core_path, c_param, &disc_stmt,
+        )?);
     }
     Ok(quote! {
-        ::core::hash::Hash::hash(&::core::mem::discriminant(__fy_v), state);
         match __fy_v {
             #(#arms),*
         }
@@ -174,13 +188,24 @@ fn gen_enum_variant_hash_arm(
     v: &syn::Variant,
     core_path: &Path,
     c_param: &Ident,
+    disc_stmt: &TokenStream,
 ) -> Result<TokenStream> {
     let v_ident = &v.ident;
     match &v.fields {
-        Fields::Unit => Ok(quote!(#enum_ident::#v_ident => {})),
+        Fields::Unit => {
+            let body = if disc_stmt.is_empty() {
+                quote!(let _ = state;)
+            } else {
+                disc_stmt.clone()
+            };
+            Ok(quote!(#enum_ident::#v_ident => { #body }))
+        }
         Fields::Unnamed(unnamed) => {
             let mut pats = Vec::new();
             let mut stmts = Vec::new();
+            if !disc_stmt.is_empty() {
+                stmts.push(disc_stmt.clone());
+            }
             for (i, f) in unnamed.unnamed.iter().enumerate() {
                 if MemberAttrs::parse(&f.attrs)?.opaque {
                     pats.push(quote!(_));
@@ -195,11 +220,17 @@ fn gen_enum_variant_hash_arm(
                     ));
                 }
             }
+            if stmts.is_empty() {
+                stmts.push(quote!(let _ = state;));
+            }
             Ok(quote!(#enum_ident::#v_ident(#(#pats),*) => { #(#stmts)* }))
         }
         Fields::Named(named) => {
             let mut pats = Vec::new();
             let mut stmts = Vec::new();
+            if !disc_stmt.is_empty() {
+                stmts.push(disc_stmt.clone());
+            }
             let mut has_skipped = false;
             for (i, f) in named.named.iter().enumerate() {
                 if MemberAttrs::parse(&f.attrs)?.opaque {
@@ -215,6 +246,9 @@ fn gen_enum_variant_hash_arm(
                         state,
                     );
                 ));
+            }
+            if stmts.is_empty() {
+                stmts.push(quote!(let _ = state;));
             }
             let dots = if has_skipped {
                 quote!(..)

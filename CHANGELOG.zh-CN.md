@@ -4,6 +4,35 @@
 
 本文件记录 `fy-refine` 工作区（`fy-refine`、`fy-refine-core`、`fy-refine-macro`）各版本的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0] - 2026-12-27
+
+### 破坏性变更（SemVer）
+
+- **ASCII 字节与 `char` 分类别名值/引用双态对称**：`func::ascii::IsAscii*` 与 `func::char::IsAscii*Char` 共 22 个白盒区间分类别名在各原子区间/等值叶分支中统一引入 `ByRef`（`StartsWithByte` / `EndsWithByte` 同步复用 `FirstByte` / `LastByte` 与 `EqByte`），原生同时支持按值 `u8`/`char`（可直接书写 `Then<ToAsciiLowercase, IsAsciiLowercase>`、`AllChars<IsAsciiAlphanumericChar>`、`Then<FirstChar, IsSomeAnd<IsAsciiDigitChar>>`）与共享引用 `&u8`/`&char`/`&Subset`，并保持完整 `Not<...>` 与精确证明拆解能力。
+- **枚举 `PureHash` 声明索引稳定化**：`#[derive(PureHash)]` 对多变体枚举改为按变体声明索引（`usize`，与 `PureOrd` 声明序对齐）写入判别序号而非 `core::mem::discriminant`，消除不同载体单态化布局（如 `Entry<String>` 与 `Entry<&str>`）的哈希判别式差异。
+
+### 新增
+
+- **泛型 `Borrow` 一揽子覆盖与零重检 `ToOwned` / `Cow` 生态**：
+  - 将 `Subset<P, T>` 向 `str`、`CStr`、`OsStr`、`Path`、`[Elem]`（通过内部密封切片等价根视图锚定防止 `Ord`/`Hash` 契约击穿）的 `Borrow` / `PureBorrow` 重构为面向定长载体的泛型一揽子实现，自动覆盖全部标准库容器、自定义 `no_std` 栈上字符串/切片载体与任意深度嵌套 `Subset`；
+  - 新增向精化非定长视图 `Subset<P, str/[Elem]/CStr/OsStr/Path>` 以及 2 层/3 层及以上嵌套精化 DST 的 `Borrow` / `PureBorrow`（无需 `Elem: PureEq` 或 `Elem: HasView`，完整支持非 `Eq` 业务切片与弱等价 `Path`）；
+  - 在 `alloc` 特性下新增 `Subset::to_owned_subset(&self)`，并为单层与两层精化 `str` / `[T]` / `CStr` / `OsStr` / `Path` 实现零重检且强异常安全的 `ToOwned`（容量充足时零分配原地复用缓冲区，不足时原子替换）与 `PureToOwned`，全面打通 `Cow<'_, Subset<P, ...>>`。
+- **白盒流分块、计数与字符串切分原语**：
+  - 新增零堆分配前瞻分组分块流算子 `IterSplitBefore<P>`（及其 `SplitBeforeIter` / `SplitBeforeChunkIter`，同时实现 `PureIter` 与 `PureIterClone`），以及 `IterCountEq<N>`..`IterCountGe<N>` 与四态对称区间 `IterCountInRange{Closed,Open}{Closed,Open}<LO, HI>`；
+  - 新增按值与引用双兼容常量比较别名 `EqByte<B>` / `NeByte<B>` / `EqChar<C>` / `NeChar<C>`；
+  - 新增 `O(1)` 首尾字节/字符观察算子 `FirstByte` / `LastByte` / `FirstChar` / `LastChar`、`StartsWithChar<C>` / `EndsWithChar<C>`、`O(1)` 首尾空白判定别名 `IsTrimmed`（Unicode）与 `IsAsciiTrimmed`（ASCII，兼容 `[u8]`），以及单遍单次分割算子 `SplitOnceByte<SEP>` / `RSplitOnceByte<SEP>` / `SplitOnceChar<SEP>` / `RSplitOnceChar<SEP>`。
+- **倒序静态防越界下标与非空切片零分支首尾访问**：
+  - 新增 `IndexFromEnd<const I: usize>` 与末元素别名 `IndexLast`（覆盖任意定长数组 `ArrayView` 并在 `HasNonEmptySlice` / `HasNonEmptyDeque` 上单调解锁 `IndexFromEnd<0>`）；
+  - 引入密封透明连续切片载体标记 `RawSliceCarrier` 与非空连续切片/数组见证 `HasNonEmptyRawSlice`，为非空切片/向量/定长数组子集提供无需 `Elem: HasView` 的无分支访问方法 `Subset::first_inner` / `last_inner` / `split_first_inner` / `split_last_inner`，同时严守自定义封装结构体的字段隐私边界。
+- **门面根路径导出、编译期常量声明宏与跨载体泛型比较派生**：
+  - 门面包 `fy-refine` 根路径直接重导出 `PureClone`、`PureDrop`、`PureEq`、`PureOrd`、`PureHash` 特征，与同名派生宏在正交命名空间共存；
+  - 新增一行声明宏 `define_const_str!` 与 `define_const_val!`（同时导出于 `fy-refine-core`、`func::constant`、`fy-refine` 根路径与 `prelude`，原生透传 `#[cfg(...)]` 条件编译属性并在空调用时编译期报错）；
+  - 为 `#[derive(PureEq, PureOrd)]` 新增容器级 `#[refine(cross_carrier)]` 属性，自动为带泛型参数的自定义包装结构体与枚举生成跨载体 `BaseEq` / `PartialEq` / `BaseOrd` / `PartialOrd`（支持关联类型投影、默认泛型参数、原始标识符泛型、不变生命周期字段、忽略 `#[refine(opaque)]` 字段并保留同类型 `Eq` / `Ord`）。
+
+### 改进
+
+- **包元数据与文档一致性完善**：为工作区三包补充 `documentation = "https://docs.rs/<crate>"` 清单元数据；将 README 中的许可证链接与徽章跳转修正为绝对路径（兼容 crates.io 与 docs.rs 渲染）；修正特性矩阵中 `fy-refine` 的 `alloc` 特性表述（“可选（`std` 隐含）”）；在根 README 与门面文档补充五项工程实践与惯用模式指引。
+
 ## [0.2.2] - 2026-12-26
 
 ### 改进
