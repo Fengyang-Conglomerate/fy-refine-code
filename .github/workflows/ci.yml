@@ -100,7 +100,7 @@ jobs:
       # 9. Upload coverage to Codecov via OIDC on public repos (placed after packaging so CLI files do not dirty git)
       - name: Upload coverage to Codecov
         if: github.event.repository.private == false
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           files: target/lcov.info
           use_oidc: true
