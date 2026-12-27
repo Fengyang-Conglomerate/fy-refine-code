@@ -102,7 +102,7 @@ mod tests {
         // SAFETY: `AlwaysOk` always returns `true`.
         let sub_os: Subset<AlwaysOk, OsString> =
             unsafe { Subset::from_val_unchecked(OsString::from("fy-os")) };
-        assert_eq!(OsString::from("fy-os"), sub_os.clone());
+        assert_eq!(sub_os.clone(), OsString::from("fy-os"));
 
         let mut map = HashMap::new();
         map.insert(1_u8, 10_u32);

@@ -157,10 +157,10 @@ assert_eq!(odd, c);
 ```toml
 # Default setup (std + macros)
 [dependencies]
-fy-refine = "0.3"
+fy-refine = "0.4"
 
 # Pure no_std + derive macros + checked serde
-# fy-refine = { version = "0.3", default-features = false, features = ["macros", "serde"] }
+# fy-refine = { version = "0.4", default-features = false, features = ["macros", "serde"] }
 ```
 
 ### Feature Matrix

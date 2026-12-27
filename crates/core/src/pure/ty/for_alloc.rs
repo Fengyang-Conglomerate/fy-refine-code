@@ -99,7 +99,7 @@ mod tests {
     use crate::func::len::IsNonEmpty;
     use crate::func::logic::True;
     use crate::func::wire::single::Always;
-    use crate::pure::cmp::PureOrd;
+    use crate::pure::cmp::{PureEq, PureOrd};
     use crate::pure::hash::PureHash;
     use crate::pure::ty::{HasBase, IsBase, PureBorrow, PureClone, PureDrop, PureToOwned};
     use crate::pure::view::HasView;
@@ -149,7 +149,7 @@ mod tests {
         let sub_str: Subset<AlwaysOk, String> =
             unsafe { Subset::from_val_unchecked(String::from("fy-refine")) };
         assert_eq!(sub_str.clone(), String::from("fy-refine"));
-        assert_eq!(String::from("fy-refine"), sub_str);
+        assert!(String::from("fy-refine").pure_eq(&sub_str));
 
         // `Vec<Cell<u8>>` implements `PureClone` and `HasView`, so its refinement subset clones without rechecking.
         let sub_cell_vec: Subset<IsNonEmpty, Vec<Cell<u8>>> =
@@ -170,7 +170,7 @@ mod tests {
         // SAFETY: `AlwaysOk` always returns `true`.
         let sub_rc: Subset<AlwaysOk, Rc<str>> =
             unsafe { Subset::from_val_unchecked(Rc::from("shared")) };
-        assert_eq!(Rc::<str>::from("shared"), sub_rc.clone());
+        assert_eq!(sub_rc.clone(), Rc::<str>::from("shared"));
 
         // `BTreeSetView` / `BTreeMapView` support same-type and zero-allocation `&str` heterogeneous lookup via `PureBorrow`.
         let mut bset: BTreeSet<Subset<IsNonEmpty, String>> = BTreeSet::new();

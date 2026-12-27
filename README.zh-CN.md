@@ -157,10 +157,10 @@ assert_eq!(odd, c);
 ```toml
 # 默认配置（std + macros）
 [dependencies]
-fy-refine = "0.3"
+fy-refine = "0.4"
 
 # 纯 no_std + 派生宏 + 受检 serde
-# fy-refine = { version = "0.3", default-features = false, features = ["macros", "serde"] }
+# fy-refine = { version = "0.4", default-features = false, features = ["macros", "serde"] }
 ```
 
 ### 特性矩阵

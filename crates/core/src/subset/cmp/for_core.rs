@@ -1,81 +1,12 @@
-//! Symmetric LHS `PartialEq` / `PartialOrd` forwarding for `core` types compared against [`Subset`],
-//! plus [`Borrow`] / [`PureBorrow`] forwarding from generic sized `CStr` carriers and multi-layer nested [`Subset`] to `CStr` and 1- or 2-layer refined `CStr` views.
+//! [`Borrow`] / [`PureBorrow`] forwarding from generic sized `CStr` carriers and multi-layer nested [`Subset`] to `CStr` and 1- or 2-layer refined `CStr` views.
 
 use core::borrow::Borrow;
-use core::cmp::{Ordering, Reverse};
-use core::convert::Infallible;
 use core::ffi::CStr;
-use core::marker::{PhantomData, PhantomPinned};
-use core::mem::ManuallyDrop;
-use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-use core::num::{
-    FpCategory, NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize,
-    NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize, Saturating, Wrapping,
-};
-use core::ops::{
-    Bound, ControlFlow, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive,
-};
-use core::pin::Pin;
-use core::task::Poll;
-use core::time::Duration;
 
 use crate::pure::pred::PredOnView;
 use crate::pure::ty::{HasBase, PureBorrow};
-use crate::pure::variant::IfBranch;
 use crate::pure::view::HasView;
 use crate::subset::Subset;
-
-impl_rhs_subset_ord!(
-    CStr,
-    Ordering,
-    Infallible,
-    Duration,
-    PhantomPinned,
-    IpAddr,
-    Ipv4Addr,
-    Ipv6Addr,
-    SocketAddr,
-    SocketAddrV4,
-    SocketAddrV6,
-    NonZeroU8,
-    NonZeroU16,
-    NonZeroU32,
-    NonZeroU64,
-    NonZeroU128,
-    NonZeroUsize,
-    NonZeroI8,
-    NonZeroI16,
-    NonZeroI32,
-    NonZeroI64,
-    NonZeroI128,
-    NonZeroIsize
-);
-
-impl_rhs_subset_eq!(RangeFull, FpCategory);
-
-impl_rhs_subset_generic_ord!([T: ?Sized] PhantomData<T>);
-impl_rhs_subset_generic_ord!([T: ?Sized] ManuallyDrop<T>);
-impl_rhs_subset_generic_ord!([T] Option<T>);
-impl_rhs_subset_generic_ord!([T] Poll<T>);
-impl_rhs_subset_generic_ord!([T, E] Result<T, E>);
-impl_rhs_subset_generic_ord!([T, E] IfBranch<T, E>);
-impl_rhs_subset_generic_ord!([T] Reverse<T>);
-impl_rhs_subset_generic_ord!([T] Wrapping<T>);
-impl_rhs_subset_generic_ord!([T] Saturating<T>);
-
-impl_rhs_subset_generic_eq!([B, C] ControlFlow<B, C>);
-impl_rhs_subset_generic_eq!([T] Bound<T>);
-impl_rhs_subset_generic_eq!([T] Range<T>);
-impl_rhs_subset_generic_eq!([T] RangeInclusive<T>);
-impl_rhs_subset_generic_eq!([T] RangeFrom<T>);
-impl_rhs_subset_generic_eq!([T] RangeTo<T>);
-impl_rhs_subset_generic_eq!([T] RangeToInclusive<T>);
-
-// Note: both `Pin<P>` and `&T` are `#[fundamental]`, so generic LHS impls violate orphan rules (`E0210`); provide forwarding for common concrete pointer forms.
-impl_rhs_subset_generic_ord!(['a] &'a CStr);
-impl_rhs_subset_generic_ord!(['a] Pin<&'a str>);
-impl_rhs_subset_generic_ord!(['a] Pin<&'a CStr>);
-impl_rhs_subset_generic_ord!(['a, T] Pin<&'a [T]>);
 
 // Generic sized `CStr` carriers (`CString`, `Box<CStr>`, `Rc<CStr>`, `Arc<CStr>`, `Cow<CStr>`, `&CStr`, custom carriers, and arbitrarily nested `Subset`) uniformly borrow `&CStr` with zero allocation.
 impl<P: PredOnView<T>, T: HasView> Borrow<CStr> for Subset<P, T>
@@ -187,29 +118,3 @@ where
     Subset<InnerP2, Subset<InnerP1, InnerT>>: PureBorrow<Subset<Q2, Subset<Q1, CStr>>>,
 {
 }
-
-macro_rules! impl_pin_ref_prim_subset_ord {
-    ($($T:ty),+ $(,)?) => {
-        $(
-            impl_rhs_subset_generic_ord!(['a] Pin<&'a $T>);
-        )+
-    };
-}
-
-impl_pin_ref_prim_subset_ord!(
-    (),
-    bool,
-    char,
-    u8,
-    u16,
-    u32,
-    u64,
-    u128,
-    usize,
-    i8,
-    i16,
-    i32,
-    i64,
-    i128,
-    isize
-);

@@ -223,25 +223,22 @@ mod tests {
             unsafe { Subset::from_val_unchecked(Some(42)) };
         let cloned_opt = sub_opt;
         assert_eq!(cloned_opt, Some(42));
-        assert_eq!(Some(42), cloned_opt);
-        assert!(None::<u32> < cloned_opt);
+        assert!(cloned_opt > None::<u32>);
         assert_eq!(*cloned_opt.as_base(), Some(42));
 
         // SAFETY: `AlwaysOk` always returns `true`.
         let sub_dur: Subset<AlwaysOk, Duration> =
             unsafe { Subset::from_val_unchecked(Duration::from_millis(500)) };
-        assert!(Duration::from_millis(100) < sub_dur);
+        assert!(sub_dur > Duration::from_millis(100));
         assert_eq!(sub_dur, Duration::from_millis(500));
 
         // SAFETY: `AlwaysOk` always returns `true`.
         let sub_cstr: &Subset<AlwaysOk, CStr> = unsafe { Subset::from_ref_unchecked(c"fy-refine") };
         assert_eq!(sub_cstr, c"fy-refine");
-        assert_eq!(c"fy-refine", sub_cstr);
-        assert!(c"alpha" < sub_cstr);
+        assert!(sub_cstr > c"alpha");
 
         // SAFETY: `AlwaysOk` always returns `true`.
         let sub_range: Subset<AlwaysOk, Range<u8>> = unsafe { Subset::from_val_unchecked(1..10) };
         assert_eq!(sub_range.clone(), 1..10);
-        assert_eq!(1..10, sub_range);
     }
 }
