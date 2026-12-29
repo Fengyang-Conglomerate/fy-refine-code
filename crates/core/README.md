@@ -19,8 +19,8 @@ Minimal-dependency core kernel for [`fy-refine`](https://crates.io/crates/fy-ref
 | Module | Core Contents |
 | :--- | :--- |
 | `pure` | `IsBase` / `HasBase` proof peeling, `HasView` view firewall, `Base*` × `Pure*` dual-layer purity contracts, `PureIter`, and `pure::variant` exhaustive variant protocol |
-| `subset` | `#[repr(transparent)]` refined carrier `Subset<P, T>`, `subset::exact` lossless bidirectional exact proofs (`Proof` × `CheckErr`), and `subset::float` three-tier canonical floats |
-| `func` | `wire` routing, `constant` values, `logic`, `branch` dependent refinement & matching, `cmp` four-state open/closed intervals & comparisons, `len` / `index` / `proj` / `slice`, `int` / `float` / `ascii` / `char`, `collection`, `iter` pure streams, `path` (`std`), and `subset` promise transforms |
+| `subset` | `#[repr(transparent)]` refined carrier `Subset<P, T>`, `subset::cast` layout-transparent zero-copy casts & element-wise container conversions (`TransparentCast` × `TransparentBiject` × `Cast`, `AllElems` / `AllBytes` bidirectional isomorphisms), `subset::exact` lossless bidirectional exact proofs & evidence/quantifier witnesses (`Proof` × `CheckErr` × `DecideLeaf` × `ElemWitness`), and `subset::float` three-tier canonical floats |
+| `func` | `wire` routing, `constant` values, `logic`, `branch` dependent refinement & matching, `cmp` four-state open/closed intervals & comparisons (including `EqByte`/`EqChar`), `len` / `index` / `proj` / `slice` (including `AsBytes`), `int` / `float`, `collection`, `iter` pure streams, `path` (`std`), and `subset` promise transforms |
 
 ## Quick Example
 

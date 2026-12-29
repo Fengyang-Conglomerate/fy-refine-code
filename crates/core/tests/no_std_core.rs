@@ -8,7 +8,7 @@
 //! - lossless branch decomposition and `Copy` for exact proofs (`Proof` / `CheckErr`);
 //! - enum control flow via `MatchOnly` / `IfSome` / `NotVariant` / `UnwrapSome` / `Uninhabited`;
 //! - stateless `PureIter` combinators (including vacuous empty-slice boundaries and `CStr` byte streams/splitting);
-//! - `InRange*` range aliases and ASCII character combinators;
+//! - `InRange*` range aliases and byte stream/splitting combinators;
 //! - total order and parity on `CanonicalF32` / `IntegerF32`;
 //! - variant protocols and cross-layer subset comparisons for `Poll`, `Ordering`, `Bound`, `core::net`,
 //!   `ControlFlow`, `IfBranch`, `FpCategory`, and `PhantomPinned`.
@@ -21,7 +21,6 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4};
 use core::num::FpCategory;
 use core::ops::ControlFlow;
 
-use fy_refine_core::func::ascii::{IsAsciiAlphanumeric, NoAsciiUppercase};
 use fy_refine_core::func::branch::{AndThen, IfSome, IsNone, MatchOnly, NotVariant, UnwrapSome};
 use fy_refine_core::func::cmp::{
     EqRef, EqRefPair, Gt0, InRangeClosedClosed, InRangeClosedOpen, InRangeOpenClosed,
@@ -36,7 +35,7 @@ use fy_refine_core::func::iter::{
 use fy_refine_core::func::len::IsNonEmpty;
 use fy_refine_core::func::logic::{AndFork, OrFork, True};
 use fy_refine_core::func::proj::Proj;
-use fy_refine_core::func::wire::single::{Always, Id, Then};
+use fy_refine_core::func::wire::single::{Always, ByRef, Id, Then};
 use fy_refine_core::pure::func::PureFunc;
 use fy_refine_core::pure::variant::{IfBranch, On, option};
 use fy_refine_core::subset::Subset;
@@ -86,10 +85,8 @@ fn no_std_core_match_and_then_and_iter_work() {
     type CrossOpt = IfSome<Proj<0>, EqRefPair<Id, Proj<1>>, Always<True>>;
     type AllPos = AllElems<Gt0>;
     type AnyPos = AnyElem<Gt0>;
-    type AllLabelsLowerAlnum = Then<
-        SplitByte<b'-'>,
-        IterAll<AndFork<IsNonEmpty, AndFork<AllBytes<IsAsciiAlphanumeric>, NoAsciiUppercase>>>,
-    >;
+    type ByteLower = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
+    type AllLabelsLower = Then<SplitByte<b'-'>, IterAll<AndFork<IsNonEmpty, AllBytes<ByteLower>>>>;
     type StrictAsc = Then<Elems, Then<IterWindows2, IterAll<LtRef>>>;
     type AnyEqualPair = Then<Elems, Then<IterPairs, IterAny<EqRef>>>;
 
@@ -118,9 +115,9 @@ fn no_std_core_match_and_then_and_iter_work() {
     assert!(Subset::<AllPos, [i32]>::try_from_ref(empty).is_ok());
     assert!(Subset::<AnyPos, [i32]>::try_from_ref(empty).is_err());
 
-    assert!(Subset::<AllLabelsLowerAlnum, str>::try_from_ref("zh-hans-cn").is_ok());
-    assert!(Subset::<AllLabelsLowerAlnum, str>::try_from_ref("zh-Hans-cn").is_err());
-    assert!(Subset::<AllLabelsLowerAlnum, str>::try_from_ref("zh--cn").is_err());
+    assert!(Subset::<AllLabelsLower, str>::try_from_ref("zh-hans-cn").is_ok());
+    assert!(Subset::<AllLabelsLower, str>::try_from_ref("zh-Hans-cn").is_err());
+    assert!(Subset::<AllLabelsLower, str>::try_from_ref("zh--cn").is_err());
 
     assert!(Subset::<StrictAsc, [u8]>::try_from_ref(&[1_u8, 2, 3][..]).is_ok());
     assert!(Subset::<StrictAsc, [u8]>::try_from_ref(&[1_u8, 2, 2][..]).is_err());

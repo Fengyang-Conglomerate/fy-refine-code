@@ -22,8 +22,18 @@ pub trait IsBase {}
 pub(crate) mod sealed {
     //! Internal sealing protocol for [`super::HasBase`].
 
-    /// Sealed supertrait restricting [`super::HasBase`] to the root-type blanket impl in this module and the recursive `Subset` impl.
-    pub trait Sealed {}
+    /// Sealed supertrait restricting [`super::HasBase`] to the root-type blanket impl in this module and the recursive `Subset` impl,
+    /// while providing internal raw-pointer peeling hooks for zero-copy casts (supporting `?Sized`).
+    pub trait Sealed {
+        /// Bottom-most root type after peeling all outer `Subset` wrappers (identical to [`super::HasBase::Base`]).
+        type RawBase: ?Sized;
+
+        /// Reinterprets an immutable raw pointer across finitely many transparent `Subset` shells to the root type (preserving address, provenance, and fat-pointer metadata).
+        fn raw_ptr_to_base(ptr: *const Self) -> *const Self::RawBase;
+
+        /// Reinterprets a mutable raw pointer across finitely many transparent `Subset` shells to the root type (preserving address, provenance, and fat-pointer metadata).
+        fn raw_mut_ptr_to_base(ptr: *mut Self) -> *mut Self::RawBase;
+    }
 }
 
 /// Multi-layer proof-peeling protocol: automatically covers all [`IsBase`] root types and arbitrarily nested [`Subset`](crate::subset::Subset) wrappers.
@@ -53,7 +63,7 @@ pub(crate) mod sealed {
 ///     fn into_base_arc(self: alloc::sync::Arc<Self>) -> alloc::sync::Arc<Root> { unreachable!() }
 /// }
 /// ```
-pub trait HasBase: sealed::Sealed {
+pub trait HasBase: sealed::Sealed<RawBase = Self::Base> {
     /// Bottom-most non-[`Subset`](crate::subset::Subset) root base carrier obtained after peeling all outer [`Subset`](crate::subset::Subset) shells (always `Self` for root types).
     type Base: ?Sized + IsBase + HasBase<Base = Self::Base>;
 
@@ -93,7 +103,19 @@ pub trait HasBase: sealed::Sealed {
     fn into_base_arc(self: alloc::sync::Arc<Self>) -> alloc::sync::Arc<Self::Base>;
 }
 
-impl<B: ?Sized + IsBase> sealed::Sealed for B {}
+impl<B: ?Sized + IsBase> sealed::Sealed for B {
+    type RawBase = B;
+
+    #[inline]
+    fn raw_ptr_to_base(ptr: *const Self) -> *const Self::RawBase {
+        ptr
+    }
+
+    #[inline]
+    fn raw_mut_ptr_to_base(ptr: *mut Self) -> *mut Self::RawBase {
+        ptr
+    }
+}
 
 impl<B: ?Sized + IsBase> HasBase for B {
     type Base = B;

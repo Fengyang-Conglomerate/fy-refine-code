@@ -3,17 +3,21 @@
 //!
 //! # Core Features
 //!
-//! - **Zero-overhead refinement subsets** ([`subset::Subset`]): `#[repr(transparent)]` memory
-//!   layout enforcing carrier observability and predicate validity statically at the struct definition;
+//! - **Zero-overhead refinement subsets & layout-transparent zero-copy casts** ([`subset::Subset`],
+//!   [`subset::cast`]): `#[repr(transparent)]` memory layout enforcing carrier observability and
+//!   predicate validity statically at the struct definition; zero-copy promise widening,
+//!   unwrapping, and `AllElems`/`AllBytes` bidirectional isomorphisms via [`subset::cast::Cast`]
+//!   across slices, arrays, `Vec`, `Cow`, and `Box`/`Rc`/`Arc` (including `?Sized` DSTs);
 //! - **Physically pure observation view firewall** ([`pure::view`]): completely isolates
 //!   `UnsafeCell`, container capacities, hash bucket order, and other physically transient metadata;
-//! - **Lossless bidirectional exact proofs** ([`subset::exact`]):
+//! - **Lossless bidirectional exact proofs & structured evidence** ([`subset::exact`]):
 //!   [`Proof`](subset::exact::Proof) × [`CheckErr`](subset::exact::CheckErr) preserve the complete
-//!   short-circuit branch path;
+//!   short-circuit branch path, non-`Clone` leaf evidence
+//!   ([`DecideLeaf`](subset::exact::DecideLeaf) / [`EvidenceLeaf`](subset::exact::EvidenceLeaf)),
+//!   and quantifier counterexample/witness indices ([`ElemWitness`](subset::exact::ElemWitness));
 //! - **White-box function and stream combinators** ([`func`]): symmetric four-state open/closed
-//!   intervals, white-box interval-based ASCII/character classification, compile-time exhaustive
-//!   enum `Match`, dependent refinement (`RefineIf`/`AndThen`), and `no_std` zero-allocation pure
-//!   stream operators;
+//!   intervals, compile-time exhaustive enum `Match`, dependent refinement (`RefineIf`/`AndThen`),
+//!   and `no_std` zero-allocation pure stream operators;
 //! - **Root-level purity contracts and derive macros**: unconditionally re-exports the five core
 //!   purity traits ([`PureDrop`], [`PureClone`], [`PureEq`], [`PureOrd`], [`PureHash`]) at the
 //!   crate root, and when the `macros` feature is enabled provides `PureView` alongside those five
@@ -161,8 +165,8 @@ macro_rules! or_fork {
 /// ```
 /// use fy_refine::prelude::*;
 ///
-/// type FirstSegIsAlpha = then!(SplitByte<b'-'>, IterFirst, IsSomeAnd<AllBytes<IsAsciiAlphabetic>>);
-/// assert!(Subset::<FirstSegIsAlpha, str>::try_from_ref("zh-CN").is_ok());
+/// type FirstSegNonEmpty = then!(SplitByte<b'-'>, IterFirst, IsSomeAnd<IsNonEmpty>);
+/// assert!(Subset::<FirstSegNonEmpty, str>::try_from_ref("zh-CN").is_ok());
 /// ```
 /// Calling with no arguments produces a compile-time error:
 ///

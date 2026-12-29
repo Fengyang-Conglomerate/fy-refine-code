@@ -6,10 +6,12 @@ use crate::func::branch::{
     ImpliesThenHeld, IsErrAnd, IsErrOr, IsNoneOr, IsOkAnd, IsOkOr, IsSomeAnd, Match, MatchExcept,
     NotVariantOrCheck, NotVariantOrOn, OnCheckOnly, OnOnly, RefineIf, SkippedOrMatch,
 };
+use crate::func::iter::{IterAll, IterAny};
 use crate::func::logic::{AndFork, AndPair, IffFork, IffPair, OrFork, OrPair, XorFork, XorPair};
 use crate::func::wire::pair::{WithLeftRef, WithRightRef};
 use crate::func::wire::single::{ByRef, Then};
 use crate::pure::func::PureFunc;
+use crate::pure::iter::PureIter;
 use crate::pure::pred::{HasNot, Not, Pred, PredOnView};
 use crate::pure::ty::{HasBase, PureClone, PureDrop};
 use crate::pure::variant::{
@@ -20,9 +22,72 @@ use crate::pure::view::HasView;
 use crate::subset::Subset;
 
 use super::trace::{
-    AndTrace, CompositeKind, HasPredKind, HasTrace, LeafKind, LeafTrace, MatchArmsTrace, OrTrace,
-    PredKind, TraceByKind, TraceOf,
+    AndTrace, BoolLeaf, CompositeKind, ElemWitness, EvidenceLeaf, EvidenceLeafMode, HasPredKind,
+    HasTrace, LeafKind, LeafMode, LeafPred, LeafTrace, MatchArmsTrace, OrTrace, PredKind,
+    TraceByKind, TraceOf, sealed as trace_sealed,
 };
+
+/// Pure safe helper flipping `Result<O, E> -> Result<E, O>`:
+/// lets a negated evidential leaf predicate `Not<P>` delegate to the positive predicate in one line inside [`DecideLeaf::decide_leaf`].
+///
+/// # Errors
+///
+/// Returns `Err(ok)` when the input `res` is `Ok(ok)`.
+#[inline]
+pub fn flip_evidence<O, E>(res: Result<O, E>) -> Result<E, O> {
+    match res {
+        Ok(ok) => Err(ok),
+        Err(err) => Ok(err),
+    }
+}
+
+/// Single-pass decision protocol for evidential leaf predicates: evaluates read-only `Input` once and directly produces either positive or negative evidence.
+///
+/// Ideal for variable-length decoders (such as UTF-8 returning `DecodeError { valid_up_to, error_len }`) or single-pass
+/// state-machine parsers that compute both the truth value and structured diagnostics in one SIMD/SWAR scan.
+/// Leaf predicates without extra evidence should use [`BoolLeaf`] or [`AutoNot`](crate::pure::pred::AutoNot) instead.
+///
+/// Pure boolean leaves declared with [`BoolLeaf`] cannot implement this trait (statically rejected at compile time):
+///
+/// ```compile_fail,E0277
+/// use fy_refine_core::pure::pred::HasNot;
+/// use fy_refine_core::subset::exact::{BoolLeaf, DecideLeaf, LeafPred};
+///
+/// struct MyBool;
+/// struct NotMyBool;
+/// unsafe impl HasNot for MyBool { type Not = NotMyBool; }
+/// unsafe impl HasNot for NotMyBool { type Not = MyBool; }
+/// impl LeafPred for MyBool { type Mode = BoolLeaf; }
+/// impl LeafPred for NotMyBool { type Mode = BoolLeaf; }
+///
+/// unsafe impl<'a> DecideLeaf<&'a u8> for MyBool {
+///     fn decide_leaf(_: &'a u8) -> Result<(), ()> { Ok(()) }
+/// }
+/// ```
+///
+/// # Safety
+///
+/// Implementors must guarantee:
+/// 1. Evaluation terminates, performs no external side effects, reads no non-exclusive mutable state, and satisfies subset evaluation consistency;
+/// 2. `decide_leaf(input).is_ok() == Self::call(input)` holds for every valid input;
+/// 3. For the dual predicate `Not<Self>`, `Not<Self>::decide_leaf(input)` is strictly dual to `Self::decide_leaf(input)`
+///    (prefer delegating via [`flip_evidence`] to guarantee single-source duality by construction).
+pub unsafe trait DecideLeaf<Input>: LeafPred<Mode: EvidenceLeafMode>
+where
+    Not<Self>: LeafPred<Mode: EvidenceLeafMode>,
+{
+    /// Evaluates in a single pass, returning positive evidence `Ok` or negative evidence `Err`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the evidence value associated with `Not<Self>` when `Self::call(input) == false`.
+    fn decide_leaf(
+        input: Input,
+    ) -> Result<
+        <Self::Mode as LeafMode>::Evidence,
+        <<Not<Self> as LeafPred>::Mode as LeafMode>::Evidence,
+    >;
+}
 
 /// Single-pass short-circuiting exact decision protocol: evaluates `Self` on read-only `Input`, returning either the positive [`TraceByKind::Trace`] or the negative [`TraceOf<Not<Self>>`].
 ///
@@ -140,11 +205,12 @@ mod sealed {
     }
 }
 
-// SAFETY: Leaf predicates evaluate `Self::call(input)` once; `Not<Self>` is the dual leaf predicate whose trace is also `LeafTrace`.
-unsafe impl<P, Input> DecideByKind<LeafKind, Input> for P
+// SAFETY: Pure boolean leaf predicates evaluate `Self::call(input)` once; `Not<Self>` is also a pure boolean leaf whose trace is `LeafTrace`.
+unsafe impl<P, Input> DecideByKind<LeafKind<BoolLeaf>, Input> for P
 where
-    P: Pred<Input>,
-    Not<P>: HasPredKind<Kind = LeafKind> + TraceByKind<LeafKind, Trace = LeafTrace>,
+    P: Pred<Input> + LeafPred<Mode = BoolLeaf>,
+    Not<P>:
+        HasPredKind<Kind = LeafKind<BoolLeaf>> + TraceByKind<LeafKind<BoolLeaf>, Trace = LeafTrace>,
 {
     #[inline]
     fn decide(input: Input) -> Result<LeafTrace, TraceOf<Not<P>>> {
@@ -153,6 +219,75 @@ where
         } else {
             Err(LeafTrace::NEW)
         }
+    }
+}
+
+// SAFETY: Evidential leaf predicates delegate to dual `DecideLeaf::decide_leaf` and wrap the result in sealed `EvidenceTrace`.
+unsafe impl<P, Input, OkE, ErrE> DecideByKind<LeafKind<EvidenceLeaf<OkE>>, Input> for P
+where
+    OkE: PureDrop + 'static,
+    ErrE: PureDrop + 'static,
+    P: Pred<Input> + LeafPred<Mode = EvidenceLeaf<OkE>> + DecideLeaf<Input>,
+    Not<P>: LeafPred<Mode = EvidenceLeaf<ErrE>>,
+{
+    #[inline]
+    fn decide(input: Input) -> Result<Self::Trace, TraceOf<Not<P>>> {
+        match P::decide_leaf(input) {
+            Ok(ok) => Ok(<P::Mode as trace_sealed::EvidenceLeafModeSealed>::wrap_evidence(ok)),
+            Err(err) => Err(
+                <<Not<P> as LeafPred>::Mode as trace_sealed::EvidenceLeafModeSealed>::wrap_evidence(
+                    err,
+                ),
+            ),
+        }
+    }
+}
+
+// SAFETY: Universal quantifier evaluates `P::decide(item)` element-by-element tracking the 0-based index:
+// - all pass (including empty stream vacuous truth) -> drops positive sub-traces (`TraceOf<P>: PureDrop`) and returns `Ok(LeafTrace::NEW)`;
+// - first failure -> short-circuits immediately with `Err(ElemWitness::new(index, err_trace))`, dropping remaining iterator safely via `It: PureIter` (`PureDrop`).
+unsafe impl<It, P> DecideByKind<CompositeKind, It> for IterAll<P>
+where
+    It: PureIter,
+    P: HasPredKind + DecideByKind<P::Kind, It::Item>,
+    Not<P>: HasTrace,
+{
+    #[inline]
+    fn decide(mut input: It) -> Result<LeafTrace, ElemWitness<TraceOf<Not<P>>>> {
+        let mut index = 0_usize;
+        while let Some(item) = input.next() {
+            match P::decide(item) {
+                Ok(_ok_trace) => {
+                    index = index.saturating_add(1);
+                }
+                Err(err_trace) => return Err(ElemWitness::new(index, err_trace)),
+            }
+        }
+        Ok(LeafTrace::NEW)
+    }
+}
+
+// SAFETY: Strict De Morgan dual of `IterAll<P>`:
+// - first hit -> short-circuits immediately with `Ok(ElemWitness::new(index, ok_trace))`, dropping remaining iterator safely via `It: PureIter`;
+// - none match (including empty stream vacuous falsehood) -> drops negative sub-traces (`TraceOf<Not<P>>: PureDrop`) and returns `Err(LeafTrace::NEW)`.
+unsafe impl<It, P> DecideByKind<CompositeKind, It> for IterAny<P>
+where
+    It: PureIter,
+    P: HasPredKind + DecideByKind<P::Kind, It::Item>,
+    Not<P>: HasTrace,
+{
+    #[inline]
+    fn decide(mut input: It) -> Result<ElemWitness<TraceOf<P>>, LeafTrace> {
+        let mut index = 0_usize;
+        while let Some(item) = input.next() {
+            match P::decide(item) {
+                Ok(ok_trace) => return Ok(ElemWitness::new(index, ok_trace)),
+                Err(_err_trace) => {
+                    index = index.saturating_add(1);
+                }
+            }
+        }
+        Err(LeafTrace::NEW)
     }
 }
 

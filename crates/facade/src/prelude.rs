@@ -1,11 +1,16 @@
 //! High-frequency, conflict-free prelude re-exporting the core items used when writing
 //! refinement types, white-box predicates, and derive macros.
 
-// 1. Refinement subset, lossless exact proofs, and three-tier canonical float subsets
+// 1. Refinement subset, zero-copy layout casts, lossless exact proofs, and three-tier canonical float subsets
 pub use crate::subset::Subset;
+pub use crate::subset::cast::{
+    Cast, MapArray, MapSlice, TransparentBiject, TransparentCast, UnwrapByteArray, UnwrapByteSlice,
+    UnwrapElemArray, UnwrapElemSlice, WrapByteArray, WrapByteSlice, WrapElemArray, WrapElemSlice,
+};
 pub use crate::subset::exact::{
-    AndFirstSplit, AndSplit, ArmBranch, BranchSplit, CheckErr, CheckPredOnView, IffBranch,
-    LeafPred, Mut, OptBranch, OrBranch, OwnershipMode, Proof, Ref, ResBranch, Val, XorBranch,
+    AndFirstSplit, AndSplit, ArmBranch, BoolLeaf, BranchSplit, CheckErr, CheckPredOnView,
+    DecideLeaf, ElemWitness, EvidenceLeaf, EvidenceTrace, IffBranch, LeafPred, Mut, OptBranch,
+    OrBranch, OwnershipMode, Proof, Ref, ResBranch, UnitTrace, Val, XorBranch, flip_evidence,
 };
 pub use crate::subset::float::{
     CanonicalF32, CanonicalF32Bits, CanonicalF64, CanonicalF64Bits, HasCanonicalF32,
@@ -74,32 +79,15 @@ pub use crate::func::subset::{
     TryProveRef, TryProveVal,
 };
 
-// 6. Comparison, symmetric four-state range, length, indexing, projection, slice, integer, float, ASCII/char, and collection combinators
-pub use crate::func::ascii::{
-    AsBytes, EqByte, EqIgnoreAsciiCaseConst, EqIgnoreAsciiCaseRef, EqIgnoreAsciiCaseRefFork,
-    EqIgnoreAsciiCaseRefPair, IsAsciiAlphabetic, IsAsciiAlphanumeric, IsAsciiByte, IsAsciiControl,
-    IsAsciiDigit, IsAsciiGraphic, IsAsciiHexdigit, IsAsciiLowercase, IsAsciiPunctuation,
-    IsAsciiStr, IsAsciiTrimmed, IsAsciiUppercase, IsAsciiWhitespace, NeByte,
-    NeIgnoreAsciiCaseConst, NeIgnoreAsciiCaseRef, NeIgnoreAsciiCaseRefFork,
-    NeIgnoreAsciiCaseRefPair, NoAsciiLowercase, NoAsciiUppercase, ToAsciiLowercase,
-    ToAsciiUppercase,
-};
-pub use crate::func::char::{
-    EqChar, IsAsciiAlphabeticChar, IsAsciiAlphanumericChar, IsAsciiChar, IsAsciiControlChar,
-    IsAsciiDigitChar, IsAsciiGraphicChar, IsAsciiHexdigitChar, IsAsciiLowercaseChar,
-    IsAsciiPunctuationChar, IsAsciiUppercaseChar, IsAsciiWhitespaceChar, IsTrimmed,
-    IsUnicodeAlphabetic, IsUnicodeAlphanumeric, IsUnicodeControl, IsUnicodeLowercase,
-    IsUnicodeNumeric, IsUnicodeUppercase, IsUnicodeWhitespace, NeChar, NoUnicodeLowercase,
-    NoUnicodeUppercase, NotUnicodeAlphabetic, NotUnicodeAlphanumeric, NotUnicodeControl,
-    NotUnicodeLowercase, NotUnicodeNumeric, NotUnicodeUppercase, NotUnicodeWhitespace,
-};
+// 6. Comparison, symmetric four-state range, length, indexing, projection, slice, integer, float, and collection combinators
 pub use crate::func::cmp::{
-    Cmp0, CmpConst, CmpFork, CmpPair, CmpRef, CmpRefFork, CmpRefPair, CmpVal, Eq0, EqConst, EqFork,
-    EqPair, EqRef, EqRefFork, EqRefPair, EqVal, Ge0, GeConst, GeFork, GePair, GeRef, GeRefFork,
-    GeRefPair, GeVal, Gt0, GtConst, GtFork, GtPair, GtRef, GtRefFork, GtRefPair, GtVal,
-    InRangeClosedClosed, InRangeClosedOpen, InRangeOpenClosed, InRangeOpenOpen, Le0, LeConst,
-    LeFork, LePair, LeRef, LeRefFork, LeRefPair, LeVal, Lt0, LtConst, LtFork, LtPair, LtRef,
-    LtRefFork, LtRefPair, LtVal, Ne0, NeConst, NeFork, NePair, NeRef, NeRefFork, NeRefPair, NeVal,
+    Cmp0, CmpConst, CmpFork, CmpPair, CmpRef, CmpRefFork, CmpRefPair, CmpVal, Eq0, EqByte, EqChar,
+    EqConst, EqFork, EqPair, EqRef, EqRefFork, EqRefPair, EqVal, Ge0, GeConst, GeFork, GePair,
+    GeRef, GeRefFork, GeRefPair, GeVal, Gt0, GtConst, GtFork, GtPair, GtRef, GtRefFork, GtRefPair,
+    GtVal, InRangeClosedClosed, InRangeClosedOpen, InRangeOpenClosed, InRangeOpenOpen, Le0,
+    LeConst, LeFork, LePair, LeRef, LeRefFork, LeRefPair, LeVal, Lt0, LtConst, LtFork, LtPair,
+    LtRef, LtRefFork, LtRefPair, LtVal, Ne0, NeByte, NeChar, NeConst, NeFork, NePair, NeRef,
+    NeRefFork, NeRefPair, NeVal,
 };
 pub use crate::func::collection::{
     ContainsKey, ContainsKeyBorrowed, ContainsKeyRef, GetByKey, GetByKeyBorrowed, GetByKeyRef,
@@ -138,7 +126,7 @@ pub use crate::func::path::{
 };
 pub use crate::func::proj::Proj;
 pub use crate::func::slice::{
-    ContainsElem, EndsWithByte, EndsWithChar, First, FirstByte, FirstChar, Last, LastByte,
+    AsBytes, ContainsElem, EndsWithByte, EndsWithChar, First, FirstByte, FirstChar, Last, LastByte,
     LastChar, RSplitOnceByte, RSplitOnceChar, SplitFirst, SplitLast, SplitOnceByte, SplitOnceChar,
     StartsWithByte, StartsWithChar, Subslice, SubsliceFrom, SubsliceTo,
 };

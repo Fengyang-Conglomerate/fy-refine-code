@@ -11,8 +11,7 @@ use crate::pure::pred::{Not, PredOnView};
 use crate::pure::view::HasView;
 use crate::subset::Subset;
 use crate::subset::exact::{
-    AndTrace, CheckErr, CheckPredOnView, HasTrace, NoBranchTrace, Proof, Ref, TraceOf, Val,
-    unit_trace,
+    AndTrace, CheckErr, CheckPredOnView, HasTrace, Proof, Ref, TraceOf, UnitTrace, Val, unit_trace,
 };
 
 macro_rules! impl_single_layer_retag {
@@ -209,7 +208,7 @@ impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
     }
 
     /// Checks and prepends a new conjunctive promise `P` at position 1 by value (bidirectional exact proof variant):
-    /// available only when existing promise `Q` has a branchless trace ([`NoBranchTrace`]), synthesizing an exact [`Proof`] / [`CheckErr`] at zero cost without re-evaluating `Q`.
+    /// available only when existing promise `Q` has a unique zero-sized trace ([`UnitTrace`]), synthesizing an exact [`Proof`] / [`CheckErr`] at zero cost without re-evaluating `Q`.
     ///
     /// Note: no `as_mut` variant is provided for this family because `Proof<AndFork<P, Q>, T, Mut<'_>>` can safely expose bare `&mut T` via `into_inner()`,
     /// which would bypass the existing `Q` invariant guard if constructed directly from `&mut Subset<Q, T>`; for exact verification on mutable references, use [`Subset::<P, _>::try_prove_mut`](Subset::try_prove_mut).
@@ -225,7 +224,7 @@ impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
     where
         T: Sized,
         Q: HasTrace,
-        TraceOf<Q>: NoBranchTrace,
+        TraceOf<Q>: UnitTrace,
     {
         let res = P::decide(self.as_inner().view());
         let raw = self.into_inner();
@@ -255,7 +254,7 @@ impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
     where
         T: 'a,
         Q: HasTrace,
-        TraceOf<Q>: NoBranchTrace,
+        TraceOf<Q>: UnitTrace,
     {
         let raw = self.as_inner();
         match P::decide(raw.view()) {
@@ -271,7 +270,7 @@ impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
     }
 
     /// Checks and appends a new conjunctive promise `P` at position 2 by value (bidirectional exact proof variant):
-    /// available only when existing promise `Q` has a branchless trace ([`NoBranchTrace`]), synthesizing an exact [`Proof`] / [`CheckErr`] at zero cost without re-evaluating `Q`.
+    /// available only when existing promise `Q` has a unique zero-sized trace ([`UnitTrace`]), synthesizing an exact [`Proof`] / [`CheckErr`] at zero cost without re-evaluating `Q`.
     ///
     /// # Errors
     ///
@@ -284,7 +283,7 @@ impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
     where
         T: Sized,
         Q: HasTrace,
-        TraceOf<Q>: NoBranchTrace,
+        TraceOf<Q>: UnitTrace,
     {
         let res = P::decide(self.as_inner().view());
         let raw = self.into_inner();
@@ -313,7 +312,7 @@ impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
     where
         T: 'a,
         Q: HasTrace,
-        TraceOf<Q>: NoBranchTrace,
+        TraceOf<Q>: UnitTrace,
     {
         let raw = self.as_inner();
         match P::decide(raw.view()) {

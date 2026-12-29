@@ -13,20 +13,23 @@ use fy_refine::prelude::*;
 
 #[test]
 fn no_std_facade_prelude_and_macros_work() {
-    type Lang = and_fork!(
+    type ByteUpper = ByRef<InRangeClosedClosed<Const<U8<b'A'>>, Const<U8<b'Z'>>>>;
+    type ByteLower = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
+    type ByteAlpha = or_fork!(ByteUpper, ByteLower);
+    type Label = and_fork!(
         or_fork!(LenInRangeClosedClosed<2, 3>, LenInRangeClosedClosed<5, 8>),
-        AllBytes<IsAsciiAlphabetic>,
-        NoAsciiUppercase,
+        AllBytes<ByteAlpha>,
+        AllBytes<Not<ByteUpper>>,
     );
     type DepRule = and_then!(IsNonEmpty, then!(Index<0>, Gt0), then!(Index<0>, IsEven));
 
-    assert!(Subset::<Lang, str>::try_from_ref("zh").is_ok());
-    assert!(Subset::<Lang, str>::try_from_ref("ZH").is_err());
-    assert!(Subset::<Lang, str>::try_from_ref("abcd").is_err());
+    assert!(Subset::<Label, str>::try_from_ref("zh").is_ok());
+    assert!(Subset::<Label, str>::try_from_ref("ZH").is_err());
+    assert!(Subset::<Label, str>::try_from_ref("abcd").is_err());
 
     // Left-to-right exact error peeling for right-associative `and_fork!` under pure `no_std`:
-    // confirm step 1 matched the `2..=3` length branch, then peel into the step 3 `NoAsciiUppercase` failure
-    match Subset::<Lang, str>::try_from_ref("ZH")
+    // confirm step 1 matched the `2..=3` length branch, then peel into the step 3 `AllBytes<Not<ByteUpper>>` failure
+    match Subset::<Label, str>::try_from_ref("ZH")
         .expect_err("uppercase")
         .into_branch()
     {
@@ -35,7 +38,7 @@ fn no_std_facade_prelude_and_macros_work() {
                 OrBranch::Second(alpha_ok_has_upper) => {
                     assert_eq!(alpha_ok_has_upper.as_inner(), "ZH");
                 }
-                OrBranch::First(_) => panic!("expected all ascii alpha"),
+                OrBranch::First(_) => panic!("expected all alpha"),
             },
             OrBranch::Second(_) => panic!("expected len in 2..=3"),
         },

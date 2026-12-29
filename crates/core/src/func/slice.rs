@@ -1,17 +1,80 @@
-//! Common slice, ordered-sequence, and string boundary/splitting operators: provides head/tail access ([`First`] / [`Last`] / [`FirstByte`] / [`LastByte`] / [`FirstChar`] / [`LastChar`]),
+//! Common slice, ordered-sequence, and string boundary/splitting operators: provides byte-slice projection ([`AsBytes`] / [`BaseAsBytes`]), head/tail access ([`First`] / [`Last`] / [`FirstByte`] / [`LastByte`] / [`FirstChar`] / [`LastChar`]),
 //! head/tail splitting ([`SplitFirst`] / [`SplitLast`]), single-delimiter splitting ([`SplitOnceByte<SEP>`] / [`RSplitOnceByte<SEP>`] / [`SplitOnceChar<SEP>`] / [`RSplitOnceChar<SEP>`]),
 //! infallible subslicing ([`Subslice<START, END>`] / [`SubsliceFrom<START>`] / [`SubsliceTo<END>`]),
 //! and transparent aliases for leading/trailing byte/char and element membership checks ([`StartsWithByte<B>`] / [`EndsWithByte<B>`] / [`StartsWithChar<C>`] / [`EndsWithChar<C>`] / [`ContainsElem<C>`]).
 
-use crate::func::ascii::{AsBytes, BaseAsBytes, EqByte};
 use crate::func::branch::IsSomeAnd;
-use crate::func::char::EqChar;
-use crate::func::cmp::EqConst;
+use crate::func::cmp::{EqByte, EqChar, EqConst};
 use crate::func::iter::AnyElem;
 use crate::func::wire::single::Then;
 use crate::pure::func::PureFunc;
 use crate::pure::ty::{HasBase, IsBase};
 use crate::pure::view::{ArrayView, HasView, SliceView};
+
+// ============================================================================
+// 0. Byte-slice pure observation projection `AsBytes` (`&str` / `&CStr` / `&SliceView<u8>` / `&ArrayView<u8, N>` -> `&SliceView<u8>`)
+// ============================================================================
+
+/// Base-view zero-copy byte-slice projection protocol: reduces `str`, [`CStr`](core::ffi::CStr), `SliceView<u8>`, and `ArrayView<u8, N>` uniformly to `&'a SliceView<u8>`.
+///
+/// # Safety
+///
+/// Implementors must expose only a stable, immutable logical byte slice view, terminate, and perform no side effects.
+pub unsafe trait BaseAsBytes: IsBase {
+    /// Zero-copy projection to a canonical byte-slice view.
+    #[must_use]
+    fn as_byte_slice_view(&self) -> &SliceView<u8>;
+}
+
+// SAFETY: `str::as_bytes` exposes the underlying immutable UTF-8 byte view.
+unsafe impl BaseAsBytes for str {
+    #[inline]
+    fn as_byte_slice_view(&self) -> &SliceView<u8> {
+        SliceView::from_slice(self.as_bytes())
+    }
+}
+
+// SAFETY: `CStr::to_bytes` exposes the immutable non-NUL byte view (matching `Len`, `BaseIterBytes`, and `BaseSplitByte`).
+unsafe impl BaseAsBytes for core::ffi::CStr {
+    #[inline]
+    fn as_byte_slice_view(&self) -> &SliceView<u8> {
+        SliceView::from_slice(self.to_bytes())
+    }
+}
+
+// SAFETY: Idempotent identity projection.
+unsafe impl BaseAsBytes for SliceView<u8> {
+    #[inline]
+    fn as_byte_slice_view(&self) -> &SliceView<u8> {
+        self
+    }
+}
+
+// SAFETY: Zero-copy projection from fixed-size byte array view to canonical byte-slice view.
+unsafe impl<const N: usize> BaseAsBytes for ArrayView<u8, N> {
+    #[inline]
+    fn as_byte_slice_view(&self) -> &SliceView<u8> {
+        self.as_slice_view()
+    }
+}
+
+/// Byte-slice pure observation projection operator: `&'a T -> &'a SliceView<u8>` (automatically traverses `str`, `String`, `[u8]`, `[u8; N]`, `Vec<u8>`, and arbitrary nested `Subset` layers).
+#[derive(Debug)]
+pub struct AsBytes(());
+
+// SAFETY: Reduces to the root view via `HasView` and `HasBase`, then delegates to `BaseAsBytes`; terminating, zero allocation, and view-firewall compliant.
+unsafe impl<'a, T: ?Sized + HasView> PureFunc<&'a T> for AsBytes
+where
+    T::View: HasBase,
+    <T::View as HasBase>::Base: BaseAsBytes,
+{
+    type Output = &'a SliceView<u8>;
+
+    #[inline]
+    fn call(input: &'a T) -> &'a SliceView<u8> {
+        <<T::View as HasBase>::Base as BaseAsBytes>::as_byte_slice_view(input.view().as_base())
+    }
+}
 
 // ============================================================================
 // 1. Base-view first/last/split/subslice protocols (`RefSelf` in trait header for native non-`'static` support)
@@ -603,13 +666,13 @@ pub type ContainsElem<C> = AnyElem<EqConst<C>>;
 
 #[cfg(test)]
 mod tests {
-    use crate::func::ascii::{IsAsciiLowercase, IsAsciiUppercase};
     use crate::func::branch::IsSomeAnd;
+    use crate::func::cmp::InRangeClosedClosed;
     use crate::func::constant::{Const, U8};
     use crate::func::iter::AllBytes;
     use crate::func::logic::AndFork;
     use crate::func::proj::Proj;
-    use crate::func::wire::single::Then;
+    use crate::func::wire::single::{ByRef, Then};
     use crate::pure::func::PureFunc;
 
     use super::{
@@ -622,12 +685,13 @@ mod tests {
     fn slice_first_last_split_subslice_and_aliases_work() {
         use crate::pure::view::SliceView;
 
-        // Titlecase (uppercase head + all-lowercase tail): expressed with zero unsafe via `SplitFirst`!
-        type IsTitleCase = Then<
+        type ByteUpper = ByRef<InRangeClosedClosed<Const<U8<b'A'>>, Const<U8<b'Z'>>>>;
+        type ByteLower = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
+
+        // Head byte in `'A'..='Z'` and all tail bytes in `'a'..='z'`: expressed with zero unsafe via `SplitFirst`
+        type HeadUpperTailLower = Then<
             SplitFirst,
-            IsSomeAnd<
-                AndFork<Then<Proj<0>, IsAsciiUppercase>, Then<Proj<1>, AllBytes<IsAsciiLowercase>>>,
-            >,
+            IsSomeAnd<AndFork<Then<Proj<0>, ByteUpper>, Then<Proj<1>, AllBytes<ByteLower>>>>,
         >;
 
         let s = b"Latn";
@@ -635,10 +699,10 @@ mod tests {
         assert_eq!(Last::call(s), Some(&b'n'));
         assert_eq!(First::call(&b""[..]), None);
 
-        assert!(IsTitleCase::call(s));
-        assert!(!IsTitleCase::call(b"latn"));
-        assert!(!IsTitleCase::call(b"LaTn"));
-        assert!(!IsTitleCase::call(&b""[..]));
+        assert!(HeadUpperTailLower::call(s));
+        assert!(!HeadUpperTailLower::call(b"latn"));
+        assert!(!HeadUpperTailLower::call(b"LaTn"));
+        assert!(!HeadUpperTailLower::call(&b""[..]));
 
         let (last, init) = SplitLast::call(s).expect("non-empty");
         assert_eq!(*last, b'n');

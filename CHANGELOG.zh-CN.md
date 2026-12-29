@@ -4,6 +4,35 @@
 
 本文件记录 `fy-refine` 工作区（`fy-refine`、`fy-refine-core`、`fy-refine-macro`）各版本的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
+## [0.5.0] - 2026-12-29
+
+`0.5.0` 聚焦内核职责纯化与两项核心能力升级：**剥离文本编码与字符分类**（回归下游专用文本库）、**引入带结构化证据的精确判定与构造性量词见证体系**，以及**新增支持 `?Sized` 的布局透明零拷贝转换抽象与元素级容器互转**。
+
+### 破坏性变更（SemVer）
+
+- **剥离编码与字符分类模块**：移除 `func::ascii`（`IsAscii*`、`NoAscii*`、`IsAsciiTrimmed`、`ToAscii*`、`EqIgnoreAsciiCase*` 等）与 `func::char`（`IsAscii*Char`、`IsUnicode*`、`NoUnicode*`、`IsTrimmed` 等），使 `fy-refine` 保持小而核心的精化基础设施定位，编码/字符域规则交由下游专用库承载。
+  - 与编码无关的基础结构算子完整保留并归位：`BaseAsBytes` / `AsBytes` 迁移至 `func::slice`，`EqByte` / `NeByte` / `EqChar` / `NeChar` 迁移至 `func::cmp`（门面包 `prelude` 导出路径不变）；`Bytes` / `Chars` / `SplitByte` / `SplitChar` / `AllBytes` / `AllChars` / `AnyByte` / `AnyChar` 完整保留于 `func::iter`。
+- **带证据叶谓词形态参数化与 `UnitTrace` 收紧**：
+  - `LeafPred` 新增关联类型 `type Mode: LeafMode`（支持 `BoolLeaf` 与 `EvidenceLeaf<E>`），`LeafKind<M = BoolLeaf>` 同步参数化；实现 `AutoNot` 的单侧布尔叶谓词自动获得 `Mode = BoolLeaf`，手动成对的纯布尔 `LeafPred` 仅需补充 `type Mode = BoolLeaf;`；
+  - `NoBranchTrace` 更名为 `UnitTrace`，仅对零字节唯一小纸条（`LeafTrace`、`EvidenceTrace<()>` 及纯 `AndTrace` 合取）实现，静态杜绝从裸 `Subset` 凭空伪造非 `()` 证据或量词下标；
+  - `IterAll<P>` 与 `IterAny<P>` 升级为 `CompositeKind`（反向/正向分别产出携带下标与元素级子小纸条的 `ElemWitness<T>`）；
+  - `TraceBranchState` 放宽为 `PureDrop + 'static`（不再强制 `Copy`），`Proof` / `CheckErr` 的非消费 `as_branch` / `promise_as_drop_{first,second}` 仅要求普通 `TraceOf<P>: Clone`（无需 `PureClone`），消费方法全线零 `Clone`。
+
+### 新增
+
+- **带证据精确判定与构造性量词见证（`subset::exact`）**：
+  - 新增 `DecideLeaf<Input>`、`EvidenceLeaf<E>`、`EvidenceLeafMode`、`EvidenceTrace<E>`、`ElemWitness<T>` 与对偶翻转辅助 `flip_evidence`，允许变长解码（如 UTF-8 返回 `DecodeError { valid_up_to, error_len }`）在单趟 SIMD/SWAR 快路径中同时产出布尔判定与任意 `PureDrop + 'static`（无需 `Clone`）结构化证据；
+  - 为 `Proof` 与 `CheckErr` 对称新增零 `Clone` 证据与量词见证提取方法族：`as_trace` / `into_trace` / `into_inner_and_trace` / `into_subset_and_trace`、`as_evidence` / `into_evidence` / `into_inner_and_evidence` / `into_subset_and_evidence`、`as_witness` / `into_witness` / `into_inner_and_witness` / `into_subset_and_witness` / `witness_index`，以及 `AndTrace::{as_parts, into_parts}` 与 `OrTrace::{as_branch, into_branch}`；
+  - `IterAll<P>` 失败端与 `IterAny<P>` 成功端直接给出首个反例/命中元素的 0 起始下标及递归嵌套的元素级精确子小纸条（支持二维量词定位行列下标与内部带证据叶错误）。
+- **零拷贝自视图切片访问（`pure::view`）**：
+  - 新增 `SliceView<T>::as_slice(&self) -> &[T]` 与 `ArrayView<T, N>::{as_array, as_slice}`（静态约束 `T: HasView<View = T>`，物理拦截 `Cell<u8>` 与 `Vec<u8>`），为下游 `DecideLeaf` 解码器直通 SIMD/SWAR 字节切片扫描铺路。
+- **布局透明零拷贝转换抽象（`subset::cast`）**：
+  - 新增 `unsafe trait TransparentCast<Src: ?Sized>`、`unsafe trait TransparentBiject<Src: ?Sized>` 与统一分发器 `Cast<C>`（所有 `Sized` 路径内置编译期 `const { assert!(size_of == && align_of ==) }` 布局防火墙，`no_std` 定长切片/数组/单值方法均为 `const fn`，`as_ref` / `as_mut` / `boxed` / `rc` / `arc` 原生支持 `?Sized` DST，另提供 `vec` / `cow_slice` / `boxed_slice` / `rc_slice` / `arc_slice`）；
+  - 直接为全部现有 `func::subset` 脱壳与承诺变换算子（`IntoInner`、`IntoBase`、`IntoProof`、`PromiseDrop*`、`PromiseRelaxOr*`、`PromiseSwap*`、`PromiseNest*`、`PromiseFlatten*`、`PromiseToAndThen`）、`Id`、`Then`（原生复用 `then!` 宏）、`MapSlice<C>`、`MapArray<C>` 与全称量词切片/数组算子（`Unwrap{Elem,Byte}{Slice,Array}` / `Wrap{Elem,Byte}{Slice,Array}`）实现零拷贝契约，一步支持 `[Subset<AndFork<P, Q>, T>] -> [Subset<P, T>]`、`Vec<Subset<...>> -> Vec<Subset<...>>`、`Box/Rc/Arc<Subset<..., str>> -> Box/Rc/Arc<Subset<..., str>>` 及下游 `#[repr(transparent)]` 新类型零样板复用。
+- **元素级切片/数组/堆容器脱壳与 `AllElems` / `AllBytes` 双向同构（`subset::slice`）**：
+  - 为 `Subset<P, T>` 新增 `slice_as_{inner,base}`、`array_{as,into}_{inner,base}`（`const fn`）、`alloc` 下的 `{vec,boxed_slice,rc_slice,arc_slice}_into_{inner,base}` 安全零拷贝脱壳，以及显式 `unsafe` 的可变脱壳与 `from_{slice,array,vec,boxed_slice,rc_slice,arc_slice}_*unchecked` 构造入口；
+  - 为 `Subset<AllElems<P>, [T] / [T; N] / Vec<T> / Box<[T]> / Rc<[T]> / Arc<[T]>>` 与 `Subset<AllBytes<P>, [u8] / [u8; N] / Vec<u8> / Box<[u8]> / Rc<[u8]> / Arc<[u8]>>` 提供 100% 安全的双向零拷贝同构方法与 `From` 转换，同时为 `Subset<AllBytes<P>, str / String / CStr / CString>` 提供只读/消费字节切片提取（严守 UTF-8 与无内嵌 NUL 不变量）。
+
 ## [0.4.0] - 2026-12-27
 
 ### 破坏性变更（SemVer）

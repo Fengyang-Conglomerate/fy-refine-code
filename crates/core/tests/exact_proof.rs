@@ -1540,13 +1540,17 @@ fn proof_and_check_err_as_branch_non_consuming_and_clone_copy() {
 #[cfg(feature = "alloc")]
 #[test]
 fn proof_and_check_err_non_copy_clone_preserves_trace() {
-    use fy_refine_core::func::ascii::{IsAsciiDigit, IsAsciiLowercase};
+    use fy_refine_core::func::cmp::InRangeClosedClosed;
+    use fy_refine_core::func::constant::{Const, U8};
     use fy_refine_core::func::iter::AllBytes;
     use fy_refine_core::func::len::IsNonEmpty;
+    use fy_refine_core::func::wire::single::ByRef;
     use fy_refine_core::subset::exact::OrBranch;
 
-    type LowerOrDigit = OrFork<AllBytes<IsAsciiLowercase>, AllBytes<IsAsciiDigit>>;
-    type NonEmptyLower = AndFork<IsNonEmpty, AllBytes<IsAsciiLowercase>>;
+    type ByteLower = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
+    type ByteDigit = ByRef<InRangeClosedClosed<Const<U8<b'0'>>, Const<U8<b'9'>>>>;
+    type LowerOrDigit = OrFork<AllBytes<ByteLower>, AllBytes<ByteDigit>>;
+    type NonEmptyLower = AndFork<IsNonEmpty, AllBytes<ByteLower>>;
 
     let p_str = Subset::<LowerOrDigit, String>::try_prove_val(String::from("123")).expect("digits");
     let p_str_cloned = p_str.clone();
@@ -2298,4 +2302,669 @@ fn mut_ref_proof_err_pair_iff_and_match_failure_paths_work() {
         ArmBranch::Rest(rest) => assert!(matches!(rest.into_branch(), ArmBranch::Rest(_))),
         ArmBranch::Hit(_) => panic!("expected Greater arm"),
     }
+}
+
+mod evidential_fixtures {
+    use fy_refine_core::pure::func::PureFunc;
+    use fy_refine_core::pure::pred::HasNot;
+    use fy_refine_core::pure::ty::PureDrop;
+    use fy_refine_core::pure::view::SliceView;
+    use fy_refine_core::subset::exact::{DecideLeaf, EvidenceLeaf, LeafPred, flip_evidence};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) struct DecodeError {
+        pub(super) valid_up_to: usize,
+        pub(super) error_len: Option<usize>,
+    }
+    // SAFETY: `DecodeError` is a `Copy` value type with no custom `Drop`.
+    unsafe impl PureDrop for DecodeError {}
+
+    pub(super) struct IsUtf8;
+    pub(super) struct InvalidUtf8;
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for IsUtf8 {
+        type Not = InvalidUtf8;
+    }
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for InvalidUtf8 {
+        type Not = IsUtf8;
+    }
+    impl LeafPred for IsUtf8 {
+        type Mode = EvidenceLeaf<()>;
+    }
+    impl LeafPred for InvalidUtf8 {
+        type Mode = EvidenceLeaf<DecodeError>;
+    }
+    // SAFETY: Delegates directly to `core::str::from_utf8` SIMD/SWAR fast path; pure deterministic read-only scan.
+    unsafe impl<'a> DecideLeaf<&'a SliceView<u8>> for IsUtf8 {
+        fn decide_leaf(input: &'a SliceView<u8>) -> Result<(), DecodeError> {
+            match core::str::from_utf8(input.as_slice()) {
+                Ok(_) => Ok(()),
+                Err(err) => Err(DecodeError {
+                    valid_up_to: err.valid_up_to(),
+                    error_len: err.error_len(),
+                }),
+            }
+        }
+    }
+    // SAFETY: Strict dual flip of `IsUtf8::decide_leaf`.
+    unsafe impl<'a> DecideLeaf<&'a SliceView<u8>> for InvalidUtf8 {
+        fn decide_leaf(input: &'a SliceView<u8>) -> Result<DecodeError, ()> {
+            flip_evidence(IsUtf8::decide_leaf(input))
+        }
+    }
+    // SAFETY: Derived from `decide_leaf`.
+    unsafe impl<'a> PureFunc<&'a SliceView<u8>> for IsUtf8 {
+        type Output = bool;
+        fn call(input: &'a SliceView<u8>) -> bool {
+            Self::decide_leaf(input).is_ok()
+        }
+    }
+    // SAFETY: Derived from `InvalidUtf8::decide_leaf`, strictly complementary to `IsUtf8`.
+    unsafe impl<'a> PureFunc<&'a SliceView<u8>> for InvalidUtf8 {
+        type Output = bool;
+        fn call(input: &'a SliceView<u8>) -> bool {
+            Self::decide_leaf(input).is_ok()
+        }
+    }
+
+    // Two-sided evidence types implementing only `PureDrop` (neither `Copy` nor `Clone`)
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct NonCloneOk(pub(super) u8);
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct NonCloneErr(pub(super) u32);
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for NonCloneOk {}
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for NonCloneErr {}
+
+    pub(super) struct CheckMagic;
+    pub(super) struct BadMagic;
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for CheckMagic {
+        type Not = BadMagic;
+    }
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for BadMagic {
+        type Not = CheckMagic;
+    }
+    impl LeafPred for CheckMagic {
+        type Mode = EvidenceLeaf<NonCloneOk>;
+    }
+    impl LeafPred for BadMagic {
+        type Mode = EvidenceLeaf<NonCloneErr>;
+    }
+    // SAFETY: Pure scalar comparison.
+    unsafe impl<'a> DecideLeaf<&'a i32> for CheckMagic {
+        fn decide_leaf(x: &'a i32) -> Result<NonCloneOk, NonCloneErr> {
+            if *x == 42 {
+                Ok(NonCloneOk(42))
+            } else {
+                Err(NonCloneErr(x.unsigned_abs()))
+            }
+        }
+    }
+    // SAFETY: Strict dual flip.
+    unsafe impl<'a> DecideLeaf<&'a i32> for BadMagic {
+        fn decide_leaf(x: &'a i32) -> Result<NonCloneErr, NonCloneOk> {
+            flip_evidence(CheckMagic::decide_leaf(x))
+        }
+    }
+    // SAFETY: Consistent with `decide_leaf`.
+    unsafe impl<'a> PureFunc<&'a i32> for CheckMagic {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+    // SAFETY: Consistent complementary dual.
+    unsafe impl<'a> PureFunc<&'a i32> for BadMagic {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+
+    // Evidence type implementing plain `Clone + PureDrop` (without `PureClone`)
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(super) struct PlainCloneErr(pub(super) u32);
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for PlainCloneErr {}
+
+    pub(super) struct CheckPlain;
+    pub(super) struct BadPlain;
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for CheckPlain {
+        type Not = BadPlain;
+    }
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for BadPlain {
+        type Not = CheckPlain;
+    }
+    impl LeafPred for CheckPlain {
+        type Mode = EvidenceLeaf<()>;
+    }
+    impl LeafPred for BadPlain {
+        type Mode = EvidenceLeaf<PlainCloneErr>;
+    }
+    // SAFETY: Pure scalar comparison.
+    unsafe impl<'a> DecideLeaf<&'a i32> for CheckPlain {
+        fn decide_leaf(x: &'a i32) -> Result<(), PlainCloneErr> {
+            if *x == 7 {
+                Ok(())
+            } else {
+                Err(PlainCloneErr(x.unsigned_abs()))
+            }
+        }
+    }
+    // SAFETY: Strict dual flip.
+    unsafe impl<'a> DecideLeaf<&'a i32> for BadPlain {
+        fn decide_leaf(x: &'a i32) -> Result<PlainCloneErr, ()> {
+            flip_evidence(CheckPlain::decide_leaf(x))
+        }
+    }
+    // SAFETY: Consistent with `decide_leaf`.
+    unsafe impl<'a> PureFunc<&'a i32> for CheckPlain {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+    // SAFETY: Consistent complementary dual.
+    unsafe impl<'a> PureFunc<&'a i32> for BadPlain {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+
+    // Two more non-`Clone` two-sided evidence pairs to verify 3-way `AndFork` / `OrFork` aggregation and zero-clone extraction
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct NonClonePos(pub(super) i32);
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct NonCloneNonPos(pub(super) i32);
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for NonClonePos {}
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for NonCloneNonPos {}
+
+    pub(super) struct CheckPosEv;
+    pub(super) struct BadPosEv;
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for CheckPosEv {
+        type Not = BadPosEv;
+    }
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for BadPosEv {
+        type Not = CheckPosEv;
+    }
+    impl LeafPred for CheckPosEv {
+        type Mode = EvidenceLeaf<NonClonePos>;
+    }
+    impl LeafPred for BadPosEv {
+        type Mode = EvidenceLeaf<NonCloneNonPos>;
+    }
+    // SAFETY: Pure scalar comparison.
+    unsafe impl<'a> DecideLeaf<&'a i32> for CheckPosEv {
+        fn decide_leaf(x: &'a i32) -> Result<NonClonePos, NonCloneNonPos> {
+            if *x > 0 {
+                Ok(NonClonePos(*x))
+            } else {
+                Err(NonCloneNonPos(*x))
+            }
+        }
+    }
+    // SAFETY: Strict dual flip.
+    unsafe impl<'a> DecideLeaf<&'a i32> for BadPosEv {
+        fn decide_leaf(x: &'a i32) -> Result<NonCloneNonPos, NonClonePos> {
+            flip_evidence(CheckPosEv::decide_leaf(x))
+        }
+    }
+    // SAFETY: Consistent with `decide_leaf`.
+    unsafe impl<'a> PureFunc<&'a i32> for CheckPosEv {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+    // SAFETY: Consistent complementary dual.
+    unsafe impl<'a> PureFunc<&'a i32> for BadPosEv {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct NonCloneHalf(pub(super) i32);
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct NonCloneOdd(pub(super) i32);
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for NonCloneHalf {}
+    // SAFETY: No custom `Drop`.
+    unsafe impl PureDrop for NonCloneOdd {}
+
+    pub(super) struct CheckEvenEv;
+    pub(super) struct BadEvenEv;
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for CheckEvenEv {
+        type Not = BadEvenEv;
+    }
+    // SAFETY: Strictly involutive complements.
+    unsafe impl HasNot for BadEvenEv {
+        type Not = CheckEvenEv;
+    }
+    impl LeafPred for CheckEvenEv {
+        type Mode = EvidenceLeaf<NonCloneHalf>;
+    }
+    impl LeafPred for BadEvenEv {
+        type Mode = EvidenceLeaf<NonCloneOdd>;
+    }
+    // SAFETY: Pure integer parity check.
+    unsafe impl<'a> DecideLeaf<&'a i32> for CheckEvenEv {
+        fn decide_leaf(x: &'a i32) -> Result<NonCloneHalf, NonCloneOdd> {
+            if *x % 2 == 0 {
+                Ok(NonCloneHalf(*x / 2))
+            } else {
+                Err(NonCloneOdd(*x))
+            }
+        }
+    }
+    // SAFETY: Strict dual flip.
+    unsafe impl<'a> DecideLeaf<&'a i32> for BadEvenEv {
+        fn decide_leaf(x: &'a i32) -> Result<NonCloneOdd, NonCloneHalf> {
+            flip_evidence(CheckEvenEv::decide_leaf(x))
+        }
+    }
+    // SAFETY: Consistent with `decide_leaf`.
+    unsafe impl<'a> PureFunc<&'a i32> for CheckEvenEv {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+    // SAFETY: Consistent complementary dual.
+    unsafe impl<'a> PureFunc<&'a i32> for BadEvenEv {
+        type Output = bool;
+        fn call(x: &'a i32) -> bool {
+            Self::decide_leaf(x).is_ok()
+        }
+    }
+}
+
+#[test]
+fn evidential_utf8_leaf_and_composites_preserve_decode_error_without_clone() {
+    use evidential_fixtures::{DecodeError, InvalidUtf8, IsUtf8};
+    use fy_refine_core::func::iter::AllElems;
+    use fy_refine_core::pure::view::HasView;
+    use fy_refine_core::subset::exact::EvidenceTrace;
+
+    type NonEmptyUtf8 = AndFork<IsNonEmpty, IsUtf8>;
+
+    // 1. Valid UTF-8: `Subset<IsUtf8, [u8]>` has zero-overhead transparent layout, and `EvidenceTrace<()>` satisfies `UnitTrace`
+    let ok_utf8: &Subset<IsUtf8, [u8]> = Subset::try_from_ref("你好".as_bytes()).expect("utf8");
+    assert_eq!(ok_utf8.as_inner().len(), 6);
+    assert_eq!(ok_utf8.as_proof().as_evidence(), &());
+    assert_eq!(b"rust".view().as_array(), b"rust");
+    assert_eq!(b"rust".view().as_slice(), b"rust");
+
+    // 2. Truncated tail (`error_len = None`) and hard error (`error_len = Some(1)`) both propagate precisely while keeping the slice
+    let truncated: &[u8] = b"abc\xE4\xB8";
+    let err_trunc = Subset::<IsUtf8, [u8]>::try_from_ref(truncated).expect_err("truncated");
+    assert_eq!(
+        *err_trunc.as_evidence(),
+        DecodeError {
+            valid_up_to: 3,
+            error_len: None,
+        }
+    );
+    assert_eq!(
+        &err_trunc.as_inner()[..err_trunc.as_evidence().valid_up_to],
+        b"abc"
+    );
+    assert_eq!(err_trunc.as_trace().as_evidence().valid_up_to, 3);
+
+    let hard_bad: &[u8] = b"xy\xFFz";
+    let err_hard = Subset::<IsUtf8, [u8]>::try_from_ref(hard_bad).expect_err("hard error");
+    let (raw_slice, dec_err) = err_hard.into_inner_and_evidence();
+    assert_eq!(raw_slice, hard_bad);
+    assert_eq!(
+        dec_err,
+        DecodeError {
+            valid_up_to: 2,
+            error_len: Some(1),
+        }
+    );
+
+    // 3. Dual predicate `InvalidUtf8` yields `DecodeError` on success and `()` on failure
+    let inv_proof = Subset::<InvalidUtf8, [u8]>::try_prove_ref(hard_bad).expect("invalid utf8");
+    assert_eq!(inv_proof.into_evidence().valid_up_to, 2);
+    let inv_err = Subset::<InvalidUtf8, [u8]>::try_from_ref(b"ok".as_slice()).expect_err("valid");
+    assert_eq!(inv_err.into_evidence(), ());
+
+    // 4. Composing with `AndFork`: each branch carries its own exact evidence type
+    let empty_err = Subset::<NonEmptyUtf8, [u8]>::try_from_ref(b"".as_slice()).expect_err("empty");
+    assert!(matches!(empty_err.into_branch(), OrBranch::First(_)));
+
+    let bad_non_empty = Subset::<NonEmptyUtf8, [u8]>::try_from_ref(hard_bad).expect_err("bad utf8");
+    match bad_non_empty.as_branch() {
+        OrBranch::Second(step2) => {
+            assert_eq!(step2.promise_as_drop_first().as_evidence().valid_up_to, 2);
+        }
+        OrBranch::First(_) => panic!("expected step 2 utf8 error"),
+    }
+    match bad_non_empty.into_branch() {
+        OrBranch::Second(step2) => {
+            assert_eq!(
+                step2.promise_into_drop_first().into_evidence(),
+                DecodeError {
+                    valid_up_to: 2,
+                    error_len: Some(1),
+                }
+            );
+        }
+        OrBranch::First(_) => panic!("expected step 2 utf8 error"),
+    }
+
+    // 5. Composing with universal quantifier `AllElems<IsUtf8>`: pinpoints failing chunk index + exact `DecodeError`
+    let chunks: &[&[u8]] = &[b"ok", b"good", b"ab\xFFc"];
+    let list_err = Subset::<AllElems<IsUtf8>, [&[u8]]>::try_from_ref(chunks).expect_err("idx 2");
+    assert_eq!(list_err.witness_index(), 2);
+    let (orig_chunks, witness) = list_err.into_inner_and_witness();
+    assert_eq!(orig_chunks.len(), 3);
+    let (idx, ev_trace): (usize, EvidenceTrace<DecodeError>) = witness.into_parts();
+    assert_eq!(idx, 2);
+    assert_eq!(
+        ev_trace.into_evidence(),
+        DecodeError {
+            valid_up_to: 2,
+            error_len: Some(1),
+        }
+    );
+}
+
+#[test]
+fn non_clone_and_plain_clone_evidence_satisfy_minimal_bounds() {
+    use evidential_fixtures::{CheckMagic, CheckPlain, NonCloneErr, NonCloneOk, PlainCloneErr};
+
+    type MagicRule = AndFork<Gt0, CheckMagic>;
+    type PlainRule = AndFork<Gt0, CheckPlain>;
+
+    // Non-`Clone` evidence works across `try_prove_val`, `into_branch`, `promise_into_drop_*`, `as_evidence`, and `into_evidence`
+    let ok = Subset::<MagicRule, i32>::try_prove_val(42).expect("42");
+    let step2 = ok.promise_into_drop_first();
+    assert_eq!(step2.as_evidence(), &NonCloneOk(42));
+    assert_eq!(step2.into_inner_and_evidence(), (42, NonCloneOk(42)));
+
+    let err = Subset::<MagicRule, i32>::try_from_val(9).expect_err("not 42");
+    match err.into_branch() {
+        OrBranch::Second(gt0_and_bad) => {
+            let bad = gt0_and_bad.promise_into_drop_first();
+            assert_eq!(bad.as_evidence(), &NonCloneErr(9));
+            assert_eq!(bad.into_evidence(), NonCloneErr(9));
+        }
+        OrBranch::First(_) => panic!("expected step 2 failure"),
+    }
+
+    // Plain `Clone + PureDrop` (without `PureClone`) suffices for `as_branch`, `promise_as_drop_*`, and `CheckErr::clone`
+    let plain_err = Subset::<PlainRule, i32>::try_from_val(5).expect_err("5 != 7");
+    let plain_err_cloned = plain_err.clone();
+    match plain_err.as_branch() {
+        OrBranch::Second(step2) => {
+            assert_eq!(
+                step2.promise_as_drop_first().as_evidence(),
+                &PlainCloneErr(5)
+            );
+        }
+        OrBranch::First(_) => panic!("expected step 2 failure"),
+    }
+    assert_eq!(plain_err_cloned.into_inner(), 5);
+}
+
+#[test]
+fn quantifier_iter_all_and_iter_any_produce_exact_elem_witness_and_nested_traces() {
+    use fy_refine_core::func::cmp::{EqByte, InRangeClosedClosed};
+    use fy_refine_core::func::constant::{Const, U8};
+    use fy_refine_core::func::iter::{AllBytes, AllElems, AnyByte, AnyElem};
+    use fy_refine_core::func::wire::single::ByRef;
+
+    type AsciiRange = ByRef<InRangeClosedClosed<Const<U8<0>>, Const<U8<127>>>>;
+    type PosEven = AndFork<Gt0, IsEven>;
+
+    // 1. `AllBytes` failure pinpoints the offending byte index + inner range bound violation
+    let byte_err = Subset::<AllBytes<AsciiRange>, [u8]>::try_from_ref(b"abc\xFFdef".as_slice())
+        .expect_err("0xFF > 127");
+    assert_eq!(byte_err.witness_index(), 3);
+    assert_eq!(byte_err.as_witness().index(), 3);
+    let (_, w) = byte_err.into_inner_and_witness();
+    assert!(matches!(w.into_trace().into_branch(), OrBranch::Second(_)));
+
+    // 2. `AnyByte` success returns the first matching byte index in a single pass (empty string preserves vacuous `UnitTrace`)
+    let hyphen_ok =
+        Subset::<AnyByte<EqByte<b'-'>>, str>::try_prove_ref("zh-Hans-CN").expect("has hyphen");
+    assert_eq!(hyphen_ok.witness_index(), 2);
+    assert_eq!(hyphen_ok.as_witness().index(), 2);
+    assert_eq!(hyphen_ok.into_witness().index(), 2);
+
+    let no_hyphen_err =
+        Subset::<AnyByte<EqByte<b'-'>>, str>::try_from_ref("plain").expect_err("no hyphen");
+    assert_eq!(no_hyphen_err.as_inner(), "plain");
+
+    // 3. `AllElems<AndFork<Gt0, IsEven>>` failure distinguishes element index and inner failed conjunct
+    let odd_err =
+        Subset::<AllElems<PosEven>, [i32]>::try_from_ref(&[2, 4, 7, 8][..]).expect_err("7 is odd");
+    assert_eq!(odd_err.witness_index(), 2);
+    match odd_err.into_witness().into_trace().into_branch() {
+        OrBranch::Second(gt0_and_odd) => {
+            let (t_gt0, t_odd) = gt0_and_odd.as_parts();
+            assert_eq!(t_gt0, t_odd);
+            let _ = gt0_and_odd.into_parts();
+        }
+        OrBranch::First(_) => panic!("7 > 0, expected step 2 odd failure"),
+    }
+
+    let neg_err =
+        Subset::<AllElems<PosEven>, [i32]>::try_from_ref(&[2, -4, 6][..]).expect_err("-4 <= 0");
+    assert_eq!(neg_err.witness_index(), 1);
+    assert!(matches!(
+        neg_err.as_witness().trace().as_branch(),
+        OrBranch::First(_)
+    ));
+
+    // 4. Vacuous truth on empty slice: `AllElems<PosEven>` succeeds with `UnitTrace`, upgrading to `Proof` at zero cost
+    let empty_ok: &Subset<AllElems<PosEven>, [i32]> =
+        Subset::try_from_ref(&[][..]).expect("vacuous truth");
+    assert_eq!(empty_ok.as_proof().as_inner(), []);
+
+    // 5. Nested 2D quantifier `AllElems<AllElems<Gt0>>` pinpoints both row and column on failure
+    let matrix: &[&[i32]] = &[&[1, 2], &[3, -5, 4]];
+    let mat_err =
+        Subset::<AllElems<AllElems<Gt0>>, [&[i32]]>::try_from_ref(matrix).expect_err("-5");
+    let (row, inner_witness) = mat_err.into_witness().into_parts();
+    assert_eq!(row, 1);
+    assert_eq!(inner_witness.index(), 1);
+
+    // 6. `AnyElem` with composite predicate returns hit index and exact element-level positive branch
+    let any_ok = Subset::<AnyElem<OrFork<Lt0, IsEven>>, [i32]>::try_prove_ref(&[1, 3, 6, 7][..])
+        .expect("6 is even");
+    let (idx, trace) = any_ok.into_witness().into_parts();
+    assert_eq!(idx, 2);
+    assert!(matches!(trace.into_branch(), OrBranch::Second(_)));
+}
+
+#[test]
+fn into_subset_and_trace_evidence_witness_work_without_clone() {
+    use evidential_fixtures::{
+        BadEvenEv, BadMagic, BadPosEv, CheckEvenEv, CheckMagic, CheckPosEv, DecodeError,
+        InvalidUtf8, IsUtf8, NonCloneErr, NonCloneHalf, NonCloneNonPos, NonCloneOdd, NonCloneOk,
+        NonClonePos,
+    };
+    use fy_refine_core::func::cmp::EqByte;
+    use fy_refine_core::func::iter::{AllElems, AnyByte, AnyElem};
+
+    type ThreeWayEv = AndFork<CheckPosEv, AndFork<CheckEvenEv, CheckMagic>>;
+    type ThreeWayOrEv = OrFork<CheckPosEv, OrFork<CheckEvenEv, CheckMagic>>;
+    type ThreeWayBadAnd = AndFork<BadPosEv, AndFork<BadEvenEv, BadMagic>>;
+
+    // 1. 3-way `AndFork` carrying 3 non-`Clone` positive evidences: `into_subset_and_trace` extracts `Subset` + all 3 without cloning
+    let proof_3 = Subset::<ThreeWayEv, i32>::try_prove_val(42).expect("42 satisfies all 3");
+    let (sub_3, trace_3): (Subset<ThreeWayEv, i32>, _) = proof_3.into_subset_and_trace();
+    assert_eq!(*sub_3.as_inner(), 42);
+    let (t_pos, t_rest) = trace_3.into_parts();
+    let (t_even, t_magic) = t_rest.into_parts();
+    assert_eq!(
+        (
+            t_pos.into_evidence(),
+            t_even.into_evidence(),
+            t_magic.into_evidence()
+        ),
+        (NonClonePos(42), NonCloneHalf(21), NonCloneOk(42))
+    );
+
+    // 2. `Proof::into_inner_and_trace` (`Ref` mode) and `CheckErr::into_subset_and_trace` / `into_inner_and_trace` (3-way `OrFork` failure aggregating 3 non-`Clone` evidences)
+    let mut x = 42_i32;
+    let proof_ref = Subset::<ThreeWayEv, i32>::try_prove_ref(&x).expect("42 ref");
+    let (raw_ref, tr_ref) = proof_ref.into_inner_and_trace();
+    assert_eq!(*raw_ref, 42);
+    assert_eq!(tr_ref.into_parts().0.into_evidence(), NonClonePos(42));
+
+    let err_3 = Subset::<ThreeWayOrEv, i32>::try_from_val(-5).expect_err("-5 fails all 3");
+    let (err_sub_3, err_tr_3): (Subset<ThreeWayBadAnd, i32>, _) = err_3.into_subset_and_trace();
+    assert_eq!(*err_sub_3.as_inner(), -5);
+    let (err_pos, err_rest) = err_tr_3.into_parts();
+    let (err_even, err_magic) = err_rest.into_parts();
+    assert_eq!(
+        (
+            err_pos.into_evidence(),
+            err_even.into_evidence(),
+            err_magic.into_evidence()
+        ),
+        (NonCloneNonPos(-5), NonCloneOdd(-5), NonCloneErr(5))
+    );
+
+    let err_3_ref = Subset::<ThreeWayOrEv, i32>::try_from_ref(&-3).expect_err("-3 fails all 3");
+    let (err_raw_ref, err_tr_ref) = err_3_ref.into_inner_and_trace();
+    assert_eq!(*err_raw_ref, -3);
+    assert_eq!(
+        err_tr_ref.into_parts().0.into_evidence(),
+        NonCloneNonPos(-3)
+    );
+
+    // 3. Single-leaf `into_subset_and_evidence`: `Proof` (`Val` / `Mut`) and `CheckErr` (`Val` / `Ref`)
+    let (magic_sub, magic_ok): (Subset<CheckMagic, i32>, NonCloneOk) =
+        Subset::<CheckMagic, i32>::try_prove_val(42)
+            .expect("42")
+            .into_subset_and_evidence();
+    assert_eq!((*magic_sub.as_inner(), magic_ok), (42, NonCloneOk(42)));
+
+    let (magic_mut_sub, magic_mut_ok): (&mut Subset<CheckMagic, i32>, NonCloneOk) =
+        Subset::<CheckMagic, i32>::try_prove_mut(&mut x)
+            .expect("42 mut")
+            .into_subset_and_evidence();
+    assert_eq!(
+        (*magic_mut_sub.as_inner(), magic_mut_ok),
+        (42, NonCloneOk(42))
+    );
+
+    let (bad_sub, bad_ev): (Subset<BadMagic, i32>, NonCloneErr) =
+        Subset::<CheckMagic, i32>::try_from_val(9)
+            .expect_err("9 != 42")
+            .into_subset_and_evidence();
+    assert_eq!((*bad_sub.as_inner(), bad_ev), (9, NonCloneErr(9)));
+
+    let bad_bytes: &[u8] = b"xy\xFFz";
+    let (inv_utf8_sub, dec_err): (&Subset<InvalidUtf8, [u8]>, DecodeError) =
+        Subset::<IsUtf8, [u8]>::try_from_ref(bad_bytes)
+            .expect_err("bad utf8")
+            .into_subset_and_evidence();
+    assert_eq!(inv_utf8_sub.as_inner(), bad_bytes);
+    assert_eq!(
+        dec_err,
+        DecodeError {
+            valid_up_to: 2,
+            error_len: Some(1),
+        }
+    );
+
+    // 4. Quantifier `into_subset_and_witness`: `Proof` (`AnyByte`) and `CheckErr` (`AllElems<IsUtf8>`)
+    let (hyphen_sub, hyphen_w): (&Subset<AnyByte<EqByte<b'-'>>, str>, _) =
+        Subset::<AnyByte<EqByte<b'-'>>, str>::try_prove_ref("zh-Hans")
+            .expect("has hyphen")
+            .into_subset_and_witness();
+    assert_eq!(hyphen_sub.as_inner(), "zh-Hans");
+    assert_eq!(hyphen_w.index(), 2);
+
+    let chunks: &[&[u8]] = &[b"ok", b"good", b"ab\xFFc"];
+    let (bad_chunks_sub, chunk_w): (&Subset<AnyElem<InvalidUtf8>, [&[u8]]>, _) =
+        Subset::<AllElems<IsUtf8>, [&[u8]]>::try_from_ref(chunks)
+            .expect_err("chunk 2 invalid")
+            .into_subset_and_witness();
+    assert_eq!(bad_chunks_sub.as_inner().len(), 3);
+    let (bad_idx, bad_chunk_trace) = chunk_w.into_parts();
+    assert_eq!(bad_idx, 2);
+    assert_eq!(
+        bad_chunk_trace.into_evidence(),
+        DecodeError {
+            valid_up_to: 2,
+            error_len: Some(1),
+        }
+    );
+}
+
+#[test]
+fn non_clone_quantifier_witness_and_proof_from_modes_work() {
+    use evidential_fixtures::{CheckMagic, NonCloneErr, NonCloneOk};
+    use fy_refine_core::func::iter::{AllElems, AnyElem};
+
+    type AnyMagicAndLen = AndFork<AnyElem<CheckMagic>, OrFork<IsEmpty, IsNonEmpty>>;
+
+    let magic_all_err = Subset::<AllElems<CheckMagic>, [i32]>::try_from_ref(&[42, 42, 7, 42][..])
+        .expect_err("idx 2 != 42");
+    assert_eq!(magic_all_err.witness_index(), 2);
+    assert_eq!(
+        magic_all_err.into_trace().into_trace().into_evidence(),
+        NonCloneErr(7)
+    );
+
+    let magic_any_ok = Subset::<AnyElem<CheckMagic>, [i32]>::try_prove_ref(&[1, 2, 42, 3][..])
+        .expect("42 at idx 2");
+    assert_eq!(magic_any_ok.as_trace().index(), 2);
+    let (raw_any, witness_any) = magic_any_ok.into_inner_and_witness();
+    assert_eq!(raw_any.len(), 4);
+    assert_eq!(witness_any.into_trace().into_evidence(), NonCloneOk(42));
+
+    let magic_tr_only = Subset::<CheckMagic, i32>::try_prove_val(42).expect("42");
+    assert_eq!(magic_tr_only.as_trace().as_evidence(), &NonCloneOk(42));
+    assert_eq!(magic_tr_only.into_trace().into_evidence(), NonCloneOk(42));
+
+    // `AndFork<AnyElem<CheckMagic>, OrFork<IsEmpty, IsNonEmpty>>`: left-side `NoBranch` non-`Clone` witness passes through losslessly
+    match Subset::<AnyMagicAndLen, [i32]>::try_prove_ref(&[5, 42][..])
+        .expect("has 42 and non-empty")
+        .into_branch()
+    {
+        OrBranch::Second(step2) => {
+            let magic_part = step2.promise_into_drop_second();
+            assert_eq!(magic_part.witness_index(), 1);
+            assert_eq!(
+                magic_part.into_witness().into_trace().into_evidence(),
+                NonCloneOk(42)
+            );
+        }
+        OrBranch::First(_) => panic!("expected non-empty branch"),
+    }
+
+    // `From` conversions for `Proof` / `CheckErr` under `Mut` and `Ref` modes
+    let mut y = 10_i32;
+    let p_mut = Subset::<Gt0, i32>::try_prove_mut(&mut y).expect("10 > 0");
+    let sub_mut: &mut Subset<Gt0, i32> = p_mut.into();
+    assert_eq!(*sub_mut.as_inner(), 10);
+
+    let mut neg = -10_i32;
+    let e_ref = Subset::<Gt0, i32>::try_from_ref(&neg).expect_err("-10 <= 0");
+    let e_sub_ref: &Subset<Le0, i32> = e_ref.into();
+    assert_eq!(*e_sub_ref.as_inner(), -10);
+
+    let e_mut = Subset::<Gt0, i32>::try_from_mut(&mut neg).expect_err("-10 <= 0");
+    let e_sub_mut: &mut Subset<Le0, i32> = e_mut.into();
+    assert_eq!(*e_sub_mut.as_inner(), -10);
 }

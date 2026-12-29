@@ -5,7 +5,7 @@ use crate::pure::view::HasView;
 
 use super::Subset;
 use super::exact::{
-    CheckErr, CheckPredOnView, HasTrace, Mut, NoBranchTrace, Proof, Ref, TraceOf, Val, unit_trace,
+    CheckErr, CheckPredOnView, HasTrace, Mut, Proof, Ref, TraceOf, UnitTrace, Val, unit_trace,
 };
 
 impl<P: CheckPredOnView<T>, T: ?Sized + HasView> Subset<P, T> {
@@ -37,15 +37,15 @@ impl<P: CheckPredOnView<T>, T: ?Sized + HasView> Subset<P, T> {
     /// use fy_refine_core::pure::func::PureFunc;
     /// use fy_refine_core::pure::pred::HasNot;
     /// use fy_refine_core::pure::view::HasView;
-    /// use fy_refine_core::subset::exact::LeafPred;
+    /// use fy_refine_core::subset::exact::{BoolLeaf, LeafPred};
     /// use fy_refine_core::subset::Subset;
     ///
     /// struct IsOdd;
     /// struct IsEven;
     /// unsafe impl HasNot for IsOdd { type Not = IsEven; }
     /// unsafe impl HasNot for IsEven { type Not = IsOdd; }
-    /// impl LeafPred for IsOdd {}
-    /// impl LeafPred for IsEven {}
+    /// impl LeafPred for IsOdd { type Mode = BoolLeaf; }
+    /// impl LeafPred for IsEven { type Mode = BoolLeaf; }
     ///
     /// struct BadFloat(f64);
     /// unsafe impl HasView for BadFloat {
@@ -179,27 +179,27 @@ impl<P: CheckPredOnView<T>, T: ?Sized + HasView> Subset<P, T> {
 }
 
 impl<Q: PredOnView<T>, T: ?Sized + HasView> Subset<Q, T> {
-    /// Upgrades a shared borrow to an exact proof handle [`Proof<Q, T, Ref<'_>>`] at zero cost (available only when `Q` has no runtime branches via [`NoBranchTrace`],
+    /// Upgrades a shared borrow to an exact proof handle [`Proof<Q, T, Ref<'_>>`] at zero cost (available only when `Q` has a unique zero-sized branchless trace [`UnitTrace`],
     /// allowing already-materialized composite subsets like `Subset<Then<Proj<0>, AndFork<...>>, T>` to continue invoking `promise_as_drop_{first,second}` in safe code).
     #[inline]
     pub fn as_proof(&self) -> Proof<Q, T, Ref<'_>>
     where
         Q: HasTrace,
-        TraceOf<Q>: NoBranchTrace,
+        TraceOf<Q>: UnitTrace,
     {
-        // SAFETY: `self` statically witnesses `Q` on `self.as_inner().view()`, and `TraceOf<Q>: NoBranchTrace` has a unique canonical trace.
+        // SAFETY: `self` statically witnesses `Q` on `self.as_inner().view()`, and `TraceOf<Q>: UnitTrace` has a unique zero-sized canonical trace.
         unsafe { Proof::from_parts_unchecked(unit_trace(), self.as_inner()) }
     }
 
-    /// Upgrades by value to an exact proof handle [`Proof<Q, T, Val>`] at zero cost (available only when `Q` has no runtime branches via [`NoBranchTrace`]).
+    /// Upgrades by value to an exact proof handle [`Proof<Q, T, Val>`] at zero cost (available only when `Q` has a unique zero-sized branchless trace [`UnitTrace`]).
     #[inline]
     pub fn into_proof(self) -> Proof<Q, T, Val>
     where
         T: Sized,
         Q: HasTrace,
-        TraceOf<Q>: NoBranchTrace,
+        TraceOf<Q>: UnitTrace,
     {
-        // SAFETY: `self` statically witnesses `Q` on `self.as_inner().view()`, and `TraceOf<Q>: NoBranchTrace` has a unique canonical trace.
+        // SAFETY: `self` statically witnesses `Q` on `self.as_inner().view()`, and `TraceOf<Q>: UnitTrace` has a unique zero-sized canonical trace.
         unsafe { Proof::from_parts_unchecked(unit_trace(), self.into_inner()) }
     }
 

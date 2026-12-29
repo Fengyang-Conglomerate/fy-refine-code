@@ -8,10 +8,8 @@
 //!    - [`wire`]: **Generic dataflow wiring combinators** — partitioned by top-level input arity into unary [`single`](wire::single) and binary pair [`pair`](wire::pair);
 //!    - [`constant`]: **Nullary compile-time constant injection and primitive literal carriers** — defines the constant protocol [`ConstVal`](constant::ConstVal), nullary constant operator [`Const<V>`](constant::Const), shorthand declarative macros [`define_const_str!`](crate::define_const_str) / [`define_const_val!`](crate::define_const_val), and built-in scalar/`NonZero*` literal carriers;
 //!    - Concrete carrier and domain submodules:
-//!      - [`ascii`]: Fully transparent white-box range ASCII byte classification predicates ([`IsAsciiByte`](ascii::IsAsciiByte)..[`IsAsciiWhitespace`](ascii::IsAsciiWhitespace)), [`EqByte`](ascii::EqByte)/[`NeByte`](ascii::NeByte), [`IsAsciiTrimmed`](ascii::IsAsciiTrimmed), case conversion, [`AsBytes`](ascii::AsBytes), and case-insensitive comparison ([`EqIgnoreAsciiCaseRef`](ascii::EqIgnoreAsciiCaseRef));
 //!      - [`branch`]: Generic compile-time exhaustive enum matching ([`Match`](branch::Match)), conditional and dependent refinement control flow ([`IfElse`](branch::IfElse) / [`RefineIf`](branch::RefineIf) / [`AndThen`](branch::AndThen) / [`ImpliesThen`](branch::ImpliesThen) / [`OrElse`](branch::OrElse)), and common `Option` / `Result` specialized operators;
-//!      - [`mod@char`]: Value- and reference-compatible white-box range ASCII `char` classification aliases, [`EqChar`](char::EqChar)/[`NeChar`](char::NeChar), [`IsTrimmed`](char::IsTrimmed), and Unicode `char` classification leaf predicates;
-//!      - [`cmp`]: Three-way total ordering functions ([`CmpRef`](cmp::CmpRef), [`Cmp0`](cmp::Cmp0), etc.), involutive boolean comparison predicates, and symmetric four-way open/closed range aliases ([`InRangeClosedClosed`](cmp::InRangeClosedClosed) / [`InRangeOpenOpen`](cmp::InRangeOpenOpen) / [`InRangeClosedOpen`](cmp::InRangeClosedOpen) / [`InRangeOpenClosed`](cmp::InRangeOpenClosed));
+//!      - [`cmp`]: Three-way total ordering functions ([`CmpRef`](cmp::CmpRef), [`Cmp0`](cmp::Cmp0), etc.), involutive boolean comparison predicates, [`EqByte`](cmp::EqByte)/[`NeByte`](cmp::NeByte)/[`EqChar`](cmp::EqChar)/[`NeChar`](cmp::NeChar), and symmetric four-way open/closed range aliases ([`InRangeClosedClosed`](cmp::InRangeClosedClosed) / [`InRangeOpenOpen`](cmp::InRangeOpenOpen) / [`InRangeClosedOpen`](cmp::InRangeClosedOpen) / [`InRangeOpenClosed`](cmp::InRangeOpenClosed));
 //!      - [`collection`]: Pure membership testing ([`ContainsKeyRef`](collection::ContainsKeyRef)) and key lookup ([`GetByKeyRef`](collection::GetByKeyRef)) for ordered and hashed sets/maps;
 //!      - [`float`]: IEEE 754 floating-point bit-field classification predicates ([`IsNaN`](float::IsNaN), [`IsInfinite`](float::IsInfinite), [`IsSignBitNeg`](float::IsSignBitNeg)/[`IsSignBitPos`](float::IsSignBitPos), [`IsNegZero`](float::IsNegZero)/[`IsPosZero`](float::IsPosZero), [`IsCanonical`](float::IsCanonical), [`IsRat`](float::IsRat), [`IsInt`](float::IsInt));
 //!      - [`index`]: Statically bounds-safe forward/reverse indexing [`Index<I>`](index::Index) / [`IndexFromEnd<I>`](index::IndexFromEnd) / [`IndexLast`](index::IndexLast), fallible indexing [`TryIndex<I>`](index::TryIndex), and transparent non-empty slice carrier markers [`RawSliceCarrier`](index::RawSliceCarrier) / [`HasNonEmptyRawSlice`](index::HasNonEmptyRawSlice) for homogeneous sequences;
@@ -21,7 +19,7 @@
 //!      - [`logic`]: Boolean logic operations and short-circuiting De Morgan combinators ([`NotVal`](logic::NotVal), [`AndFork`](logic::AndFork), [`OrFork`](logic::OrFork), [`ImpliesFork`](logic::ImpliesFork), [`XorFork`](logic::XorFork), [`IffFork`](logic::IffFork), etc.);
 //!      - `path` (available when the `std` feature is enabled): Pure lexical path inspection and classification operators built on `PathView` (isolated from filesystem I/O);
 //!      - [`proj`]: Heterogeneous positional field projection operator [`Proj<I>`](proj::Proj) (covering `1..=12`-tuples and downstream tuple structs);
-//!      - [`mod@slice`]: Sequence head/tail access ([`First`](slice::First)/[`Last`](slice::Last)/[`FirstByte`](slice::FirstByte)/[`LastByte`](slice::LastByte)/[`FirstChar`](slice::FirstChar)/[`LastChar`](slice::LastChar)), splitting ([`SplitFirst`](slice::SplitFirst)/[`SplitLast`](slice::SplitLast)/[`SplitOnceByte`](slice::SplitOnceByte)/[`SplitOnceChar`](slice::SplitOnceChar)), and infallible subslicing ([`Subslice`](slice::Subslice));
+//!      - [`mod@slice`]: Byte-slice projection ([`AsBytes`](slice::AsBytes)), sequence head/tail access ([`First`](slice::First)/[`Last`](slice::Last)/[`FirstByte`](slice::FirstByte)/[`LastByte`](slice::LastByte)/[`FirstChar`](slice::FirstChar)/[`LastChar`](slice::LastChar)), splitting ([`SplitFirst`](slice::SplitFirst)/[`SplitLast`](slice::SplitLast)/[`SplitOnceByte`](slice::SplitOnceByte)/[`SplitOnceChar`](slice::SplitOnceChar)), and infallible subslicing ([`Subslice`](slice::Subslice));
 //!      - [`subset`]: Zero-cost unwrapping, unchecked widening, and equivalence-transform operators around [`Subset`](crate::subset::Subset) and [`HasBase`](crate::pure::ty::HasBase).
 
 /// Crate-internal helper: implements `Debug` for generic ZST operator structs by printing the type name without requiring generic parameters to implement `Debug`.
@@ -37,9 +35,7 @@ macro_rules! impl_op_debug {
     };
 }
 
-pub mod ascii;
 pub mod branch;
-pub mod char;
 pub mod cmp;
 pub mod collection;
 pub mod constant;

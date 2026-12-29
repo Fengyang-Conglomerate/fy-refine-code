@@ -1,7 +1,6 @@
 //! Functor-layer boundary and symmetry integration tests:
 //! - `func::int`: divisibility, power-of-two, and bit-count boundaries on `Wrapping`/`Saturating`/`NonZero`/primitive integers;
-//! - `func::ascii`: `u8`/`char` case conversion, `ArrayView` byte view, and case-insensitive `char` comparison;
-//! - `func::slice`: `SliceView` subslicing, out-of-bounds edges, and first/last splitting;
+//! - `func::slice`: `AsBytes`, `SliceView` subslicing, out-of-bounds edges, and first/last splitting;
 //! - `func::branch`: `IsSkippedVariant`/`NotSkippedVariant` and by-value `Option`/`Result` predicate evaluation consistency;
 //! - `func::proj`: high-arity (12-tuple) and nested `Subset` projection;
 //! - `func::subset`: `CheckErr` unwrapping and `AndThenHeld` functors.
@@ -9,19 +8,18 @@
 use core::cmp::Ordering;
 use core::num::{NonZeroI32, NonZeroU8, NonZeroU32, Saturating, Wrapping};
 
-use fy_refine_core::func::ascii::{
-    AsBytes, EqIgnoreAsciiCaseRef, NeIgnoreAsciiCaseRef, ToAsciiLowercase, ToAsciiUppercase,
-};
 use fy_refine_core::func::branch::{
     AndThenHeld, IsErr, IsErrAnd, IsErrOr, IsOkAnd, IsOkOr, IsSkippedVariant, NotSkippedVariant,
 };
-use fy_refine_core::func::cmp::Gt0;
+use fy_refine_core::func::cmp::{EqByte, EqChar, Gt0, NeByte, NeChar};
 use fy_refine_core::func::int::{
     CountOnes, CountZeros, IsEven, IsMultipleOf, IsPowerOfTwo, LeadingZeros, NotMultipleOf,
     NotPowerOfTwo, TrailingZeros,
 };
 use fy_refine_core::func::proj::Proj;
-use fy_refine_core::func::slice::{SplitFirst, SplitLast, Subslice, SubsliceFrom, SubsliceTo};
+use fy_refine_core::func::slice::{
+    AsBytes, SplitFirst, SplitLast, Subslice, SubsliceFrom, SubsliceTo,
+};
 use fy_refine_core::func::subset::{IntoInner, PromiseDropSecond, PromiseNestFirstInner};
 use fy_refine_core::pure::func::PureFunc;
 use fy_refine_core::pure::variant::{Cons, Nil, ordering};
@@ -85,29 +83,21 @@ fn int_multiple_power_of_two_and_bit_counts_across_builtins_and_core_wrappers() 
 }
 
 #[test]
-fn ascii_case_conversion_array_as_bytes_and_char_eq_ignore_case_work() {
-    // `u8` / `char` ASCII case conversion (non-ASCII characters remain unchanged)
-    assert_eq!(ToAsciiUppercase::call(b'a'), b'A');
-    assert_eq!(ToAsciiUppercase::call(b'9'), b'9');
-    assert_eq!(ToAsciiUppercase::call(0xFF_u8), 0xFF_u8);
-    assert_eq!(ToAsciiLowercase::call(b'Z'), b'z');
-
-    assert_eq!(ToAsciiUppercase::call('m'), 'M');
-    assert_eq!(ToAsciiUppercase::call('中'), '中');
-    assert_eq!(ToAsciiLowercase::call('M'), 'm');
-    assert_eq!(ToAsciiLowercase::call('中'), '中');
-
-    // ArrayView<u8, N> BaseAsBytes
+fn slice_as_bytes_and_byte_char_eq_work() {
+    // ArrayView<u8, N> / str / CStr BaseAsBytes
     let arr: [u8; 4] = *b"rust";
     assert_eq!(AsBytes::call(arr.view()).len(), 4);
     assert_eq!(AsBytes::call(arr.view()).get(0), Some(&b'r'));
+    assert_eq!(AsBytes::call("rust").len(), 4);
+    assert_eq!(AsBytes::call(c"rust").len(), 4);
 
-    // `char` vs. `char` ASCII case-insensitive equality and inequality
-    assert!(EqIgnoreAsciiCaseRef::call((&'a', &'A')));
-    assert!(!NeIgnoreAsciiCaseRef::call((&'a', &'A')));
-    assert!(!EqIgnoreAsciiCaseRef::call((&'a', &'b')));
-    assert!(NeIgnoreAsciiCaseRef::call((&'a', &'b')));
-    assert!(EqIgnoreAsciiCaseRef::call((&'中', &'中')));
+    // EqByte / NeByte / EqChar / NeChar
+    assert!(EqByte::<b'a'>::call(b'a'));
+    assert!(EqByte::<b'a'>::call(&b'a'));
+    assert!(NeByte::<b'a'>::call(&b'b'));
+    assert!(EqChar::<'中'>::call('中'));
+    assert!(EqChar::<'中'>::call(&'中'));
+    assert!(NeChar::<'中'>::call(&'文'));
 }
 
 #[test]

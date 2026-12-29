@@ -1402,7 +1402,7 @@ fn downstream_manual_has_not_leaf_pred_and_index0_base_func_binding() {
     use fy_refine_core::pure::pred::HasNot;
     use fy_refine_core::pure::view::{HasView, SliceView};
     use fy_refine_core::subset::Subset;
-    use fy_refine_core::subset::exact::LeafPred;
+    use fy_refine_core::subset::exact::{BoolLeaf, LeafPred};
 
     // 1. Downstream custom leaf predicates with manual `HasNot` pairs only need a safe `impl LeafPred` to join exact proofs with zero E0119 conflicts.
     struct IsTen;
@@ -1415,8 +1415,12 @@ fn downstream_manual_has_not_leaf_pred_and_index0_base_func_binding() {
     unsafe impl HasNot for NotTen {
         type Not = IsTen;
     }
-    impl LeafPred for IsTen {}
-    impl LeafPred for NotTen {}
+    impl LeafPred for IsTen {
+        type Mode = BoolLeaf;
+    }
+    impl LeafPred for NotTen {
+        type Mode = BoolLeaf;
+    }
     // SAFETY: Pure scalar comparison.
     unsafe impl<'a> PureFunc<&'a u8> for IsTen {
         type Output = bool;

@@ -20,15 +20,15 @@
 
 ### 1. 双轴正交剥壳 × 纯观察视图防火墙
 
-![双轴正交剥壳与纯观察视图防火墙](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/dual-axis-firewall.zh-CN.svg)
+![双轴正交剥壳与纯观察视图防火墙](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/main/assets/dual-axis-firewall.zh-CN.svg)
 
 ### 2. 无信息损失双向精确证明流
 
-![无信息损失双向精确证明流](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/exact-proof-flow.zh-CN.svg)
+![无信息损失双向精确证明流](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/main/assets/exact-proof-flow.zh-CN.svg)
 
 ### 3. 三层规范浮点阶梯与无穷单调继承
 
-![三层规范浮点精化阶梯与无穷多层单调继承](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/float-lattice.zh-CN.svg)
+![三层规范浮点精化阶梯与无穷多层单调继承](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/main/assets/float-lattice.zh-CN.svg)
 
 ---
 
@@ -36,9 +36,9 @@
 
 | 维度 | 核心原语 / 宏 | 关键静态保障 |
 | :--- | :--- | :--- |
-| **透明精化载体** | `Subset<P, T>`、`try_from_{val,ref,mut}`、`try_prove_{val,ref,mut}`、`promise_*`、`to_owned_subset`、`{first,last}_inner` | `#[repr(transparent)]`、支持 DST（`str`/`[T]`）与零重检 `ToOwned` / `Cow`、泛型 `Borrow`、无 `Deref` 退化、阻断隐式 `Unsize` 与谓词协变 |
+| **透明精化载体与零拷贝转换** | `Subset<P, T>`、`try_from_{val,ref,mut}`、`try_prove_{val,ref,mut}`、`DecideLeaf` / `EvidenceLeaf<E>` / `ElemWitness`、`TransparentCast` / `TransparentBiject` / `Cast`、`Subset::slice_as_inner`、`AllElems` / `AllBytes` 互转、`promise_*`、`to_owned_subset`、`{first,last}_inner` | `#[repr(transparent)]` 0 字节开销、支持 DST（`str`/`[T]`）、自定义无 `Clone` 结构化诊断证据、量词下标见证、零拷贝切片/数组/`Vec`/`Box`/`Rc`/`Arc` 承诺宽化与同构互转、零重检 `ToOwned` / `Cow`、泛型 `Borrow`、无 `Deref` 退化 |
 | **双层纯度契约** | `Base{Func,Eq,Ord,Hash}` × `Pure{Func,Eq,Ord,Hash,Drop,Clone,Borrow,ToOwned}` | 突破非 `#[fundamental]` 孤儿规则，内置 `12×12` 整数跨底座精确比较 |
-| **区间与字符分类** | `InRange{Closed,Open}{Closed,Open}`、`LenInRange*`、`IsAscii*`、`Eq{Byte,Char}`、`Is{Ascii,}Trimmed`、`No{Ascii,Unicode}{Upper,Lower}case` | 对称四态开闭区间，ASCII 字节/字符分类全白盒且值/引用双兼容，`O(1)` 首尾空白检查与严格互补取反 |
+| **区间与比较** | `InRange{Closed,Open}{Closed,Open}`、`LenInRange*`、`Eq{Byte,Char}`、`Ne{Byte,Char}`、`Cmp{Ref,0}` | 对称四态开闭区间、严格互补取反与全透明白盒区间组合 |
 | **依赖精化与穷尽匹配** | `AndThen`、`RefineIf`、`Match` / `MatchOnly` / `MatchExcept`、`Index<I>`、`IndexFromEnd<I>`、`IndexLast`、`UnwrapVariant` | 前置证明解锁正/倒序零分支访问；枚举分支顺序无关且编译期证明完备无遗漏 |
 | **零分配纯流与切分** | `Elems` / `Bytes` / `Chars` / `SplitByte` / `SplitChar` / `SplitOnce*` + `Iter{All,Any,SplitBefore,Count*,AllDistinct,IsSortedBy,...}` | 纯 `no_std` 零堆分配，零手写 `unsafe` 表达前瞻分块文法与去重规则 |
 | **扁平宏、常量宏与派生宏** | `and_fork!`、`or_fork!`、`then!`、`and_then!`、`define_const_{str,val}!`；`#[derive(PureView, PureDrop, PureClone, PureEq, PureOrd, PureHash)]` | 扁平宏零新增类型、原生接入精确证明；派生宏支持 `#[refine(opaque)]` 与跨载体 `#[refine(cross_carrier)]` |
@@ -94,7 +94,7 @@ enum Action {
 
 type ValidConfig = and_fork!(
     then!(config::Port, InRangeClosedClosed<Const<U16<1>>, Const<U16<65535>>>),
-    then!(config::Host, and_fork!(IsNonEmpty, NoAsciiUppercase)),
+    then!(config::Host, and_fork!(IsNonEmpty, LenLe<253>)),
 );
 type ValidAction = MatchOnly<(
     On<action::Ping, Always<True>>,
@@ -118,20 +118,23 @@ let act = Subset::<ValidAction, Action>::try_from_val(Action::Send {
 assert!(IsVariant::<action::Send>::call(&act));
 ```
 
-### `no_std` 纯流文法校验与规范浮点单调继承
+### `no_std` 纯流量词反例定位、零拷贝容器转换与规范浮点单调继承
 
 ```rust
 use fy_refine::prelude::*;
 
-type DistinctSubtags = and_fork!(
-    then!(
-        SplitByte<b'-'>,
-        IterAll<and_fork!(LenInRangeClosedClosed<3, 8>, AllBytes<IsAsciiAlphanumeric>)>
-    ),
-    then!(SplitByte<b'-'>, IterAllDistinct<EqIgnoreAsciiCaseRef>),
-);
-assert!(Subset::<DistinctSubtags, str>::try_from_ref("attr1-gregory-upper").is_ok());
-assert!(Subset::<DistinctSubtags, str>::try_from_ref("attr1-ATTR1-upper").is_err());
+type AllPosEven = AllElems<and_fork!(Gt0, IsEven)>;
+let err = Subset::<AllPosEven, [i32]>::try_from_ref(&[2, 4, 7, 8][..]).expect_err("7 is odd");
+assert_eq!(err.witness_index(), 2); // 直接定位第 3 个元素（下标 2）
+assert!(matches!(err.into_witness().into_trace().into_branch(), OrBranch::Second(_)));
+
+// 零拷贝切片/容器承诺宽化与脱壳（支持 const fn、Vec、Box/Rc/Arc 及 ?Sized DST）
+let items = [
+    Subset::<and_fork!(Gt0, IsEven), i32>::try_from_val(4).expect("ok"),
+    Subset::<and_fork!(Gt0, IsEven), i32>::try_from_val(8).expect("ok"),
+];
+let gt0_slice: &[Subset<Gt0, i32>] = Cast::<PromiseDropSecond>::slice(&items);
+assert_eq!(Subset::slice_as_inner(gt0_slice), &[4, 8]);
 
 let c = CanonicalF32::try_from_val(3.0_f32).expect("canonical");
 let r = RationalF32::try_from_val(c).expect("finite rational");
@@ -157,10 +160,10 @@ assert_eq!(odd, c);
 ```toml
 # 默认配置（std + macros）
 [dependencies]
-fy-refine = "0.4"
+fy-refine = "0.5"
 
 # 纯 no_std + 派生宏 + 受检 serde
-# fy-refine = { version = "0.4", default-features = false, features = ["macros", "serde"] }
+# fy-refine = { version = "0.5", default-features = false, features = ["macros", "serde"] }
 ```
 
 ### 特性矩阵

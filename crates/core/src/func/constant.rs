@@ -108,7 +108,7 @@ macro_rules! __fy_define_const_val_tt {
 ///
 /// ```
 /// use fy_refine_core::define_const_str;
-/// use fy_refine_core::func::ascii::EqIgnoreAsciiCaseConst;
+/// use fy_refine_core::func::cmp::EqConst;
 /// use fy_refine_core::func::constant::Const;
 /// use fy_refine_core::pure::func::PureFunc;
 ///
@@ -118,7 +118,7 @@ macro_rules! __fy_define_const_val_tt {
 ///     StrRoot = "root";
 /// }
 ///
-/// assert!(EqIgnoreAsciiCaseConst::<Const<StrTrue>>::call("TRUE"));
+/// assert!(EqConst::<Const<StrTrue>>::call("true"));
 /// assert_eq!(Const::<StrRoot>::call(()), "root");
 /// ```
 ///

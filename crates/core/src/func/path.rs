@@ -8,7 +8,7 @@ use crate::pure::func::PureFunc;
 use crate::pure::pred::{AutoNot, HasNot};
 use crate::pure::ty::HasBase;
 use crate::pure::view::{HasView, PathView};
-use crate::subset::exact::LeafPred;
+use crate::subset::exact::{BoolLeaf, LeafPred};
 
 /// Pure lexical path-to-`OsStr` slice operator: `&'a T -> &'a OsStr`.
 #[derive(Debug)]
@@ -156,8 +156,12 @@ unsafe impl HasNot for IsRelativePath {
     type Not = IsAbsolutePath;
 }
 
-impl LeafPred for IsAbsolutePath {}
-impl LeafPred for IsRelativePath {}
+impl LeafPred for IsAbsolutePath {
+    type Mode = BoolLeaf;
+}
+impl LeafPred for IsRelativePath {
+    type Mode = BoolLeaf;
+}
 
 /// Pure lexical root-prefix predicate (implements [`AutoNot`], negating to `RawNot<HasPathRoot>`).
 #[derive(Debug)]
