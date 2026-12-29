@@ -4,6 +4,35 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 All notable changes to the `fy-refine` workspace (`fy-refine`, `fy-refine-core`, `fy-refine-macro`) are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-29
+
+`0.5.0` focuses on kernel scope purification and two major core upgrades: **removing text-encoding and character-classification modules** (delegating them to dedicated downstream text crates), **introducing structured evidential predicates and constructive quantifier witnesses**, and **adding `?Sized`-aware layout-transparent zero-copy casts alongside element-wise container conversions**.
+
+### Breaking Changes (SemVer)
+
+- **Removed encoding and character-classification modules**: Removed `func::ascii` (`IsAscii*`, `NoAscii*`, `IsAsciiTrimmed`, `ToAscii*`, `EqIgnoreAsciiCase*`, etc.) and `func::char` (`IsAscii*Char`, `IsUnicode*`, `NoUnicode*`, `IsTrimmed`, etc.) to keep `fy-refine` focused as a minimal refinement kernel, leaving encoding and character domain rules to dedicated downstream crates.
+  - Encoding-agnostic structural combinators are preserved and re-homed: `BaseAsBytes` / `AsBytes` moved to `func::slice`, `EqByte` / `NeByte` / `EqChar` / `NeChar` moved to `func::cmp` (facade `prelude` paths remain unchanged), and `Bytes` / `Chars` / `SplitByte` / `SplitChar` / `AllBytes` / `AllChars` / `AnyByte` / `AnyChar` remain in `func::iter`.
+- **Evidential leaf parameterization and `UnitTrace` tightening**:
+  - Added associated type `type Mode: LeafMode` to `LeafPred` (supporting `BoolLeaf` and `EvidenceLeaf<E>`) and parameterized `LeafKind<M = BoolLeaf>`; one-sided boolean leaves implementing `AutoNot` automatically receive `Mode = BoolLeaf`, while manually paired pure-boolean `LeafPred` implementations only need `type Mode = BoolLeaf;`;
+  - Renamed `NoBranchTrace` to `UnitTrace` and restricted it strictly to unique zero-sized traces (`LeafTrace`, `EvidenceTrace<()>`, and pure `AndTrace` conjunctions), statically preventing fabrication of non-`()` evidence or quantifier indices from a bare `Subset`;
+  - Upgraded `IterAll<P>` and `IterAny<P>` to `CompositeKind` (producing an `ElemWitness<T>` carrying the failing/matching index and nested element-level trace);
+  - Relaxed `TraceBranchState` to `PureDrop + 'static` (no longer requiring `Copy`); non-consuming `Proof` / `CheckErr` methods (`as_branch`, `promise_as_drop_{first,second}`) require only standard `TraceOf<P>: Clone` (not `PureClone`), and all consuming extractors require zero `Clone`.
+
+### Added
+
+- **Evidential exact decision and constructive quantifier witnesses (`subset::exact`)**:
+  - Added `DecideLeaf<Input>`, `EvidenceLeaf<E>`, `EvidenceLeafMode`, `EvidenceTrace<E>`, `ElemWitness<T>`, and the dual-flip helper `flip_evidence`, allowing variable-length decoders (such as UTF-8 returning `DecodeError { valid_up_to, error_len }`) to run a single-pass SIMD/SWAR fast path while yielding both a boolean decision and arbitrary `PureDrop + 'static` (non-`Clone`) structured evidence;
+  - Added symmetric zero-`Clone` trace, evidence, and quantifier-witness extractors on both `Proof` and `CheckErr`: `as_trace` / `into_trace` / `into_inner_and_trace` / `into_subset_and_trace`, `as_evidence` / `into_evidence` / `into_inner_and_evidence` / `into_subset_and_evidence`, `as_witness` / `into_witness` / `into_inner_and_witness` / `into_subset_and_witness` / `witness_index`, plus `AndTrace::{as_parts, into_parts}` and `OrTrace::{as_branch, into_branch}`;
+  - `IterAll<P>` failures and `IterAny<P>` successes directly expose the 0-based index of the first counterexample/hit along with its recursively nested element-level trace (supporting nested 2D quantifiers and evidential leaf errors).
+- **Zero-copy self-viewed slice access (`pure::view`)**:
+  - Added `SliceView<T>::as_slice(&self) -> &[T]` and `ArrayView<T, N>::{as_array, as_slice}` (bounded by `T: HasView<View = T>`, statically rejecting `Cell<u8>` and `Vec<u8>`), enabling downstream `DecideLeaf` decoders to scan raw byte slices with SIMD/SWAR fast paths.
+- **Layout-transparent zero-copy cast abstraction (`subset::cast`)**:
+  - Added `unsafe trait TransparentCast<Src: ?Sized>`, `unsafe trait TransparentBiject<Src: ?Sized>`, and the unified dispatcher `Cast<C>` (with compile-time `const { assert!(size_of == && align_of ==) }` firewalls on all `Sized` paths, `const fn` fixed-size value/slice/array operations in `no_std`, native `?Sized` DST support on `as_ref` / `as_mut` / `boxed` / `rc` / `arc`, plus `vec` / `cow_slice` / `boxed_slice` / `rc_slice` / `arc_slice`);
+  - Implemented zero-copy casts directly for all existing `func::subset` peeling and promise-rewriting operators (`IntoInner`, `IntoBase`, `IntoProof`, `PromiseDrop*`, `PromiseRelaxOr*`, `PromiseSwap*`, `PromiseNest*`, `PromiseFlatten*`, `PromiseToAndThen`), `Id`, `Then` (reusing `then!`), `MapSlice<C>`, `MapArray<C>`, and universal quantifier slice/array operators (`Unwrap{Elem,Byte}{Slice,Array}` / `Wrap{Elem,Byte}{Slice,Array}`), unlocking one-step zero-copy conversions such as `[Subset<AndFork<P, Q>, T>] -> [Subset<P, T>]`, `Vec<Subset<...>> -> Vec<Subset<...>>`, `Box/Rc/Arc<Subset<..., str>> -> Box/Rc/Arc<Subset<..., str>>`, and zero-boilerplate reuse for downstream `#[repr(transparent)]` newtypes.
+- **Element-wise slice/array/container unwrapping & `AllElems` / `AllBytes` bidirectional isomorphisms (`subset::slice`)**:
+  - Added safe zero-copy `Subset::slice_as_{inner,base}`, `array_{as,into}_{inner,base}` (`const fn`), `alloc` `{vec,boxed_slice,rc_slice,arc_slice}_into_{inner,base}`, plus explicit `unsafe` mutable unwrapping and `from_{slice,array,vec,boxed_slice,rc_slice,arc_slice}_*unchecked` constructors;
+  - Added 100% safe bidirectional zero-copy isomorphisms and `From` conversions for `Subset<AllElems<P>, [T] / [T; N] / Vec<T> / Box<[T]> / Rc<[T]> / Arc<[T]>>` and `Subset<AllBytes<P>, [u8] / [u8; N] / Vec<u8> / Box<[u8]> / Rc<[u8]> / Arc<[u8]>>`, along with read-only/consuming byte-slice extraction on `Subset<AllBytes<P>, str / String / CStr / CString>` (preserving UTF-8 and interior-NUL invariants).
+
 ## [0.4.0] - 2026-12-27
 
 ### Breaking Changes (SemVer)

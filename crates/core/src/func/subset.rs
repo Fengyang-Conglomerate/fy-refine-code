@@ -85,7 +85,7 @@ unsafe impl<P: PredOnView<T>, T: HasView> PureFunc<Subset<P, T>> for IntoInner {
     }
 }
 
-// SAFETY: `Proof::into_inner` returns the original carrier `M::Inner` and discards only the `Copy` side-effect-free trace tag; terminating and side-effect free.
+// SAFETY: `Proof::into_inner` returns the original carrier `M::Inner` and discards only the `PureDrop` side-effect-free trace; terminating and side-effect free.
 unsafe impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> PureFunc<Proof<P, T, M>>
     for IntoInner
 {
@@ -97,7 +97,7 @@ unsafe impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> PureFunc<Proo
     }
 }
 
-// SAFETY: `CheckErr::into_inner` returns the original carrier `M::Inner` and discards only the `Copy` side-effect-free trace tag; terminating and side-effect free.
+// SAFETY: `CheckErr::into_inner` returns the original carrier `M::Inner` and discards only the `PureDrop` side-effect-free trace; terminating and side-effect free.
 unsafe impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> PureFunc<CheckErr<P, T, M>>
     for IntoInner
 {
@@ -200,7 +200,7 @@ unsafe impl<'a, P: PredOnView<T> + HasTrace, T: ?Sized + HasView, M: OwnershipMo
 #[derive(Debug)]
 pub struct IntoSubset(());
 
-// SAFETY: Delegates to `Proof::into_subset`, transparently wrapping the carrier at zero cost and discarding the `Copy` trace tag; terminating and side-effect free.
+// SAFETY: Delegates to `Proof::into_subset`, transparently wrapping the carrier at zero cost and discarding the `PureDrop` trace; terminating and side-effect free.
 unsafe impl<P: PredOnView<T> + HasTrace, T: ?Sized + HasView, M: WrapSubset<P, T>>
     PureFunc<Proof<P, T, M>> for IntoSubset
 {
@@ -212,7 +212,7 @@ unsafe impl<P: PredOnView<T> + HasTrace, T: ?Sized + HasView, M: WrapSubset<P, T
     }
 }
 
-// SAFETY: Delegates to `CheckErr::into_subset`, transparently wrapping the carrier at zero cost and discarding the `Copy` trace tag; terminating and side-effect free.
+// SAFETY: Delegates to `CheckErr::into_subset`, transparently wrapping the carrier at zero cost and discarding the `PureDrop` trace; terminating and side-effect free.
 unsafe impl<P: PredOnView<T> + HasTrace, T: ?Sized + HasView, M: WrapSubset<P, T>>
     PureFunc<CheckErr<P, T, M>> for IntoSubset
 {

@@ -1,5 +1,5 @@
 //! Lossless bidirectional exact proofs ([`Proof`] × [`CheckErr`]):
-//! evaluates predicates once in their original short-circuiting order while preserving 100% of both positive and negative execution-path records without information loss.
+//! evaluates predicates once in their original short-circuiting order while preserving 100% of both positive and negative execution-path records, structured leaf evidence, and quantifier counterexample/witness indices.
 //!
 //! [`Subset`](crate::subset::Subset) is the sole entry point across the crate ([`Proof`] has no public constructor, acting as an intermediate handle similar to `HashMap::entry`):
 //! - Everyday checked construction: [`Subset::try_from_val`](crate::subset::Subset::try_from_val) / `try_from_ref` / `try_from_mut` returns `Subset` (or `&Subset` / `&mut Subset`) directly, or [`CheckErr`] on failure;
@@ -8,12 +8,16 @@
 //! # Core Mechanism
 //!
 //! 1. **Orthogonal separation of execution trace (`Trace`) and carrier**:
-//!    - Decision phase ([`DecideByKind::decide`]) performs single-pass short-circuit evaluation on the read-only view `&T::View`, producing a pure `Copy`, lifetime-free execution trace ([`LeafTrace`] / [`AndTrace`] / [`OrTrace`]);
-//!    - Packaging phase combines the single original carrier ([`Val`] / [`Ref`] / [`Mut`]) with the trace into [`Proof<P, T, M>`] (exact success) or [`CheckErr<Not<P>, T, M>`] (exact failure).
-//! 2. **One-step ergonomic conversions × lossless branch destructuring**:
+//!    - Decision phase ([`DecideByKind::decide`]) performs single-pass short-circuit evaluation on the read-only view `&T::View`, producing a `PureDrop + 'static` execution and evidence trace ([`LeafTrace`] / [`EvidenceTrace`] / [`ElemWitness`] / [`AndTrace`] / [`OrTrace`]);
+//!    - Packaging phase combines the single original carrier ([`Val`] / [`Ref`] / [`Mut`]) with the trace into [`Proof<P, T, M>`] (exact success) or [`CheckErr<Not<P>, T, M>`] (exact failure);
+//!    - Converting into [`Subset<P, T>`](crate::subset::Subset) drops the trace at zero cost, preserving strict `#[repr(transparent)]` layout with 0 bytes of overhead.
+//! 2. **One-step ergonomic conversions, evidence/witness extraction & lossless branch destructuring**:
 //!    - Match-free conversions: `as_subset` / `into_subset`, `as_inner` / `into_inner` / `as_base`;
-//!    - Lossless linear branch splitting: `as_branch` / `into_branch` ([`OrBranch`] / [`XorBranch`] / [`IffBranch`] / [`IfBranch`](crate::pure::variant::IfBranch) / [`ArmBranch`] / [`OptBranch`] / [`ResBranch`]), natively drilling in evaluation order through arbitrarily nested [`AndFork`](crate::func::logic::AndFork), [`AndPair`](crate::func::logic::AndPair), [`AndThen`](crate::func::branch::AndThen), [`AndThenHeld`](crate::func::branch::AndThenHeld), [`Then`](crate::func::wire::single::Then), [`ByRef`](crate::func::wire::single::ByRef), [`WithLeftRef`](crate::func::wire::pair::WithLeftRef), [`WithRightRef`](crate::func::wire::pair::WithRightRef), [`Match`](crate::func::branch::Match), [`MatchExcept`](crate::func::branch::MatchExcept), [`OnOnly`](crate::func::branch::OnOnly), [`OnCheckOnly`](crate::func::branch::OnCheckOnly), and `Is*And`;
-//!    - Explicit one-sided dropping: `promise_as_drop_first` / `promise_into_drop_first`, `promise_as_drop_second` / `promise_into_drop_second`.
+//!    - Zero-`Clone` evidence and quantifier witness access: `as_trace` / `into_trace` / `into_inner_and_trace` / `into_subset_and_trace`,
+//!      `as_evidence` / `into_evidence` / `into_inner_and_evidence` / `into_subset_and_evidence`,
+//!      `as_witness` / `into_witness` / `into_inner_and_witness` / `into_subset_and_witness` / `witness_index`;
+//!    - Lossless linear branch splitting: `into_branch` (zero `Clone`) and `as_branch` (requiring `TraceOf<P>: Clone`), natively drilling in evaluation order through arbitrarily nested combinators;
+//!    - Explicit one-sided dropping: `promise_into_drop_{first,second}` (zero `Clone`) and `promise_as_drop_{first,second}` (requiring `TraceOf<P>: Clone`).
 
 mod and_split;
 mod decide;
@@ -23,7 +27,7 @@ mod split;
 mod trace;
 
 pub use and_split::{AndFirstSplit, AndSplit, MatchArmsAndFirstSplit, MatchArmsAndSplit};
-pub use decide::{CheckPredOnView, DecideByKind, MatchArmsDecide};
+pub use decide::{CheckPredOnView, DecideByKind, DecideLeaf, MatchArmsDecide, flip_evidence};
 pub use mode::{Mut, OwnershipMode, Ref, Val, WrapSubset};
 pub use proof::{CheckErr, Proof};
 pub use split::{
@@ -33,7 +37,7 @@ pub use split::{
 };
 pub(crate) use trace::unit_trace;
 pub use trace::{
-    AndTrace, BranchState, CompositeKind, HasBranch, HasPredKind, HasTrace, LeafKind, LeafPred,
-    LeafTrace, MatchArmsTrace, NoBranch, NoBranchTrace, OrTrace, PredKind, TraceBranchState,
-    TraceByKind, TraceOf,
+    AndTrace, BoolLeaf, BranchState, CompositeKind, ElemWitness, EvidenceLeaf, EvidenceLeafMode,
+    EvidenceTrace, HasBranch, HasPredKind, HasTrace, LeafKind, LeafMode, LeafPred, LeafTrace,
+    MatchArmsTrace, NoBranch, OrTrace, PredKind, TraceBranchState, TraceByKind, TraceOf, UnitTrace,
 };

@@ -7,8 +7,8 @@
 //! 2. **Dual-axis orthogonal unwrapping**:
 //!    - [`HasBase`] (defined in [`crate::pure::ty`]) strips arbitrary layers of [`Subset`] refinement proof wrappers, providing zero-overhead [`as_base`](Subset::as_base) and [`into_base`](Subset::into_base);
 //!    - [`HasView`] strips storage and indirection layers while **preserving outer `Subset` refinement wrappers** (`Subset<P, T>::View = Subset<P, T::View>`).
-//! 3. **Selective capability forwarding, exact proofs, and built-in refinement subsets**: [`Clone`] / [`Copy`] are forwarded only when `T: PureClone`; comparisons and hashing forward along [`PureEq`](crate::pure::cmp::PureEq) /
-//!    [`PureOrd`](crate::pure::cmp::PureOrd) / [`PureHash`](crate::pure::hash::PureHash); the optional `serde` feature provides transparent serialization and checked deserialization for [`Subset`]; [`exact`] provides lossless bidirectional exact proofs ([`Proof`](exact::Proof) × [`CheckErr`](exact::CheckErr)); and [`float`] provides three-tier canonical float refinement subsets with monotonic inheritance markers.
+//! 3. **Selective capability forwarding, exact proofs, zero-copy layout casts, and built-in refinement subsets**: [`Clone`] / [`Copy`] are forwarded only when `T: PureClone`; comparisons and hashing forward along [`PureEq`](crate::pure::cmp::PureEq) /
+//!    [`PureOrd`](crate::pure::cmp::PureOrd) / [`PureHash`](crate::pure::hash::PureHash); the optional `serde` feature provides transparent serialization and checked deserialization for [`Subset`]; [`cast`] provides layout-transparent zero-copy container/slice casts via [`TransparentCast`](cast::TransparentCast) / [`TransparentBiject`](cast::TransparentBiject) and element-level `AllElems`/`AllBytes` isomorphisms; [`exact`] provides lossless bidirectional exact proofs ([`Proof`](exact::Proof) × [`CheckErr`](exact::CheckErr)); and [`float`] provides three-tier canonical float refinement subsets with monotonic inheritance markers.
 
 use core::fmt;
 use core::marker::PhantomData;
@@ -246,7 +246,19 @@ impl<P: PredOnView<T>, T: ?Sized + HasView + HasBase> Subset<P, T> {
 // SAFETY: `Subset<P, T>` adds no custom `Drop` logic and only zero-sized `PhantomData` markers, so drop behavior matches `T`.
 unsafe impl<P: PredOnView<T>, T: ?Sized + HasView + PureDrop> PureDrop for Subset<P, T> {}
 
-impl<P: PredOnView<T>, T: ?Sized + HasView + HasBase> sealed::Sealed for Subset<P, T> {}
+impl<P: PredOnView<T>, T: ?Sized + HasView + HasBase> sealed::Sealed for Subset<P, T> {
+    type RawBase = T::Base;
+
+    #[inline]
+    fn raw_ptr_to_base(ptr: *const Self) -> *const Self::RawBase {
+        <T as sealed::Sealed>::raw_ptr_to_base(ptr as *const T)
+    }
+
+    #[inline]
+    fn raw_mut_ptr_to_base(ptr: *mut Self) -> *mut Self::RawBase {
+        <T as sealed::Sealed>::raw_mut_ptr_to_base(ptr as *mut T)
+    }
+}
 
 impl<P: PredOnView<T>, T: ?Sized + HasView + HasBase> HasBase for Subset<P, T> {
     type Base = T::Base;
@@ -347,6 +359,7 @@ forward_fmt_traits!(
 
 #[cfg(feature = "alloc")]
 mod alloc_ptr;
+pub mod cast;
 mod check;
 mod cmp;
 pub mod exact;
@@ -355,6 +368,7 @@ mod hash;
 mod logic;
 #[cfg(feature = "serde")]
 mod serde;
+mod slice;
 mod variant;
 
 #[cfg(test)]

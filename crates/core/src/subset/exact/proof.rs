@@ -1,9 +1,12 @@
 //! Top-level lossless bidirectional exact proof handles: [`Proof<P, T, M>`] (exact success) and [`CheckErr<P, T, M>`] (exact failure).
 //!
-//! Both share the same underlying representation (one inner carrier `M::Inner` plus one compact pure-tag execution trace `TraceOf<P>`) and a unified method surface:
+//! Both share the same underlying representation (one inner carrier `M::Inner` plus one execution/evidence trace `TraceOf<P>`) and a unified method surface:
 //! - One-step conversions: `as_subset` / `into_subset`, `as_inner` / `into_inner` / `as_base`;
-//! - Lossless linear branch expansion: `as_branch` / `into_branch` (recursively drilling through arbitrary layers of `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef` / `Match`, etc.);
-//! - Explicit conjunctive dropping: `promise_as_drop_first` / `promise_into_drop_first`, `promise_as_drop_second` / `promise_into_drop_second`.
+//! - Evidence and quantifier witness access: `as_trace` / `into_trace` / `into_inner_and_trace` / `into_subset_and_trace`,
+//!   `as_evidence` / `into_evidence` / `into_inner_and_evidence` / `into_subset_and_evidence`,
+//!   `as_witness` / `into_witness` / `into_inner_and_witness` / `into_subset_and_witness` / `witness_index` (all zero-`Clone`);
+//! - Lossless linear branch expansion: `into_branch` (zero `Clone`) and `as_branch` (requiring `TraceOf<P>: Clone`);
+//! - Explicit conjunctive dropping: `promise_into_drop_{first,second}` (zero `Clone`) and `promise_as_drop_{first,second}` (requiring `TraceOf<P>: Clone`).
 
 use core::error::Error;
 use core::fmt;
@@ -16,7 +19,7 @@ use crate::subset::Subset;
 use super::and_split::{AndFirstSplit, AndSplit};
 use super::mode::{Mut, OwnershipMode, Ref, Val, WrapSubset};
 use super::split::{BranchSplit, BranchWrap};
-use super::trace::{HasTrace, OrTraceInner, TraceOf};
+use super::trace::{ElemWitness, EvidenceTrace, HasTrace, OrTraceInner, TraceBranchState, TraceOf};
 
 /// Exact positive proof handle (produced by [`Subset::try_prove_val`] / [`Subset::try_prove_ref`] / [`Subset::try_prove_mut`] or `promise_*_try_add_*_proof`):
 /// stores a single inner carrier `M::Inner` (defaulting to by-value [`Val`]) alongside the complete execution trace [`TraceOf<P>`] witnessing that predicate `P` held.
@@ -115,6 +118,27 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
         self.inner
     }
 
+    /// Borrows the underlying execution and evidence trace `&TraceOf<P>` at zero cost.
+    #[must_use]
+    #[inline]
+    pub const fn as_trace(&self) -> &TraceOf<P> {
+        &self.trace
+    }
+
+    /// Consumes the proof handle and returns the underlying execution/evidence trace `TraceOf<P>` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_trace(self) -> TraceOf<P> {
+        self.trace
+    }
+
+    /// Consumes the proof handle and returns both the inner carrier and trace `(M::Inner, TraceOf<P>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_inner_and_trace(self) -> (M::Inner, TraceOf<P>) {
+        (self.inner, self.trace)
+    }
+
     /// Strips all outer [`Subset`] layers in one step and borrows the root carrier `&T::Base` (requires `T: HasBase`).
     #[must_use]
     #[inline]
@@ -151,10 +175,70 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
         unsafe { M::wrap_subset(self.inner) }
     }
 
+    /// Consumes the proof handle at zero cost and returns both the full refinement subset and trace `(M::Subset, TraceOf<P>)` (zero `Clone`).
+    ///
+    /// When a composite conjunction (such as a multi-way `AndFork`) carries non-`Clone` positive evidence, this keeps
+    /// both the refined `Subset<P, T>` and ownership of every sub-evidence in one step.
+    #[must_use]
+    #[inline]
+    pub fn into_subset_and_trace(self) -> (M::Subset, TraceOf<P>)
+    where
+        P: PredOnView<T>,
+        M: WrapSubset<P, T>,
+    {
+        // SAFETY: `self` witnesses that `M::borrow_inner(&self.inner).view()` satisfies `P`.
+        let subset = unsafe { M::wrap_subset(self.inner) };
+        (subset, self.trace)
+    }
+
     /// Losslessly expands the next runtime branch by shared borrow without consuming `self` (automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef` / `Match` / `MatchExcept` / `OnOnly` / `OnCheckOnly`, etc.).
     ///
-    /// Note: the expanded sub-proof uses `Ref<'_>` tied to `&self` (a temporary shared reborrow when `M = Mut<'a>`);
-    /// to preserve the original ownership mode `Val` / `Ref<'a>` / `Mut<'a>` and lifetime, call [`Self::into_branch`].
+    /// Note: the expanded sub-proof uses `Ref<'_>` tied to `&self` (a temporary shared reborrow when `M = Mut<'a>`),
+    /// and requires only standard [`Clone`] on the trace (not `PureClone`); for non-`Clone` evidence, use the zero-clone [`Self::into_branch`]:
+    ///
+    /// ```compile_fail,E0277
+    /// use fy_refine_core::func::cmp::Gt0;
+    /// use fy_refine_core::func::logic::OrFork;
+    /// use fy_refine_core::pure::func::PureFunc;
+    /// use fy_refine_core::pure::pred::HasNot;
+    /// use fy_refine_core::pure::ty::PureDrop;
+    /// use fy_refine_core::subset::Subset;
+    /// use fy_refine_core::subset::exact::{DecideLeaf, EvidenceLeaf, LeafPred, flip_evidence};
+    ///
+    /// struct NonCloneEv(u8);
+    /// unsafe impl PureDrop for NonCloneEv {}
+    ///
+    /// struct EvOk;
+    /// struct EvErr;
+    /// unsafe impl HasNot for EvOk { type Not = EvErr; }
+    /// unsafe impl HasNot for EvErr { type Not = EvOk; }
+    /// impl LeafPred for EvOk { type Mode = EvidenceLeaf<NonCloneEv>; }
+    /// impl LeafPred for EvErr { type Mode = EvidenceLeaf<()>; }
+    /// unsafe impl<'a> PureFunc<&'a i32> for EvOk {
+    ///     type Output = bool;
+    ///     fn call(x: &'a i32) -> bool { *x > 0 }
+    /// }
+    /// unsafe impl<'a> PureFunc<&'a i32> for EvErr {
+    ///     type Output = bool;
+    ///     fn call(x: &'a i32) -> bool { *x <= 0 }
+    /// }
+    /// unsafe impl<'a> DecideLeaf<&'a i32> for EvOk {
+    ///     fn decide_leaf(x: &'a i32) -> Result<NonCloneEv, ()> {
+    ///         if *x > 0 { Ok(NonCloneEv(1)) } else { Err(()) }
+    ///     }
+    /// }
+    /// unsafe impl<'a> DecideLeaf<&'a i32> for EvErr {
+    ///     fn decide_leaf(x: &'a i32) -> Result<(), NonCloneEv> {
+    ///         flip_evidence(EvOk::decide_leaf(x))
+    ///     }
+    /// }
+    ///
+    /// fn reject_as_branch_non_clone(x: i32) {
+    ///     if let Ok(p) = Subset::<OrFork<EvOk, Gt0>, i32>::try_prove_val(x) {
+    ///         let _ = p.as_branch();
+    ///     }
+    /// }
+    /// ```
     #[allow(clippy::type_complexity)]
     #[must_use]
     #[inline]
@@ -166,9 +250,10 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
     >
     where
         P: BranchSplit,
+        TraceOf<P>: Clone,
     {
         let target = M::borrow_inner(&self.inner);
-        match P::split_trace(self.trace).into_inner() {
+        match P::split_trace(self.trace.clone()).into_inner() {
             OrTraceInner::First(ft) => {
                 // SAFETY: `self.trace` witnesses that branch 1 held and `ft` is its exact sub-trace.
                 P::Wrap::wrap_first(unsafe { Proof::from_parts_unchecked(ft, target) })
@@ -180,7 +265,7 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
         }
     }
 
-    /// Consumes `self` and losslessly expands the next runtime branch while preserving ownership mode `M` (automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef`, etc.).
+    /// Consumes `self` and losslessly expands the next runtime branch while preserving ownership mode `M` (zero `Clone`, automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef`, etc.).
     #[allow(clippy::type_complexity)]
     #[must_use]
     #[inline]
@@ -202,18 +287,19 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
         }
     }
 
-    /// Drops the first conjunctive promise by shared borrow without consuming `self`, retaining the proof for the second promise (automatically drilling through outer `Then` / `ByRef` / `OnOnly`, etc.).
+    /// Drops the first conjunctive promise by shared borrow without consuming `self` (requiring `TraceOf<P>: Clone`), retaining the proof for the second promise (automatically drilling through outer `Then` / `ByRef` / `OnOnly`, etc.).
     #[inline]
     pub fn promise_as_drop_first(&self) -> Proof<P::SecondPred, T, Ref<'_>>
     where
         P: AndSplit,
+        TraceOf<P>: Clone,
     {
-        let (_, st) = P::split_trace(self.trace);
+        let (_, st) = P::split_trace(self.trace.clone());
         // SAFETY: Conjunction entails the second component and `st` is its exact sub-trace.
         unsafe { Proof::from_parts_unchecked(st, M::borrow_inner(&self.inner)) }
     }
 
-    /// Consumes `self` and drops the first conjunctive promise, retaining the proof for the second promise in ownership mode `M`.
+    /// Consumes `self` and drops the first conjunctive promise, retaining the proof for the second promise in ownership mode `M` (zero `Clone`).
     #[inline]
     pub fn promise_into_drop_first(self) -> Proof<P::SecondPred, T, M>
     where
@@ -224,7 +310,7 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
         unsafe { Proof::from_parts_unchecked(st, self.inner) }
     }
 
-    /// Drops the second conjunctive promise by shared borrow without consuming `self`, retaining the proof for the first promise (supports [`AndFork`](crate::func::logic::AndFork) / [`AndPair`](crate::func::logic::AndPair) / [`AndThen`](crate::func::branch::AndThen) and drills through outer `Then` / `ByRef` / `OnOnly`, etc.).
+    /// Drops the second conjunctive promise by shared borrow without consuming `self` (requiring `TraceOf<P>: Clone`), retaining the proof for the first promise (supports [`AndFork`](crate::func::logic::AndFork) / [`AndPair`](crate::func::logic::AndPair) / [`AndThen`](crate::func::branch::AndThen) and drills through outer `Then` / `ByRef` / `OnOnly`, etc.).
     ///
     /// **Note**: On intermediate [`Proof<AndThenHeld<P, Q>, T, M>`], because the trace tracks only the consequent `Q`, this drills into `Q` to yield
     /// `Proof<AndThenHeld<P, Q::FirstPred>, T, Ref<'_>>`; to recover the premise subset `&Subset<P, T>` directly, call [`Self::promise_as_premise_subset`].
@@ -232,13 +318,14 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
     pub fn promise_as_drop_second(&self) -> Proof<P::FirstPred, T, Ref<'_>>
     where
         P: AndFirstSplit,
+        TraceOf<P>: Clone,
     {
-        let ft = P::split_first_trace(self.trace);
+        let ft = P::split_first_trace(self.trace.clone());
         // SAFETY: Conjunction entails the first component and `ft` is its exact sub-trace.
         unsafe { Proof::from_parts_unchecked(ft, M::borrow_inner(&self.inner)) }
     }
 
-    /// Consumes `self` and drops the second conjunctive promise, retaining the proof for the first promise in ownership mode `M` (supports dependent conjunctions such as [`AndThen`](crate::func::branch::AndThen)).
+    /// Consumes `self` and drops the second conjunctive promise, retaining the proof for the first promise in ownership mode `M` (zero `Clone`, supports dependent conjunctions such as [`AndThen`](crate::func::branch::AndThen)).
     ///
     /// **Note**: On intermediate [`Proof<AndThenHeld<P, Q>, T, M>`], this drills into consequent `Q`; to recover the premise subset directly, call [`Self::promise_into_premise_subset`].
     #[inline]
@@ -249,6 +336,97 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> Proof<P, T, M> {
         let ft = P::split_first_trace(self.trace);
         // SAFETY: Conjunction entails the first component and `ft` is its exact sub-trace.
         unsafe { Proof::from_parts_unchecked(ft, self.inner) }
+    }
+}
+
+impl<E, P, T, M> Proof<P, T, M>
+where
+    E: PureDrop + 'static,
+    P: HasTrace<Trace = EvidenceTrace<E>>,
+    T: ?Sized + HasView,
+    M: OwnershipMode<T>,
+{
+    /// Borrows the leaf evidence `&E` at zero cost (automatically drilling through `Then` / `ByRef` / `OnOnly`, zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub const fn as_evidence(&self) -> &E {
+        self.trace.as_evidence()
+    }
+
+    /// Consumes the proof handle and returns the leaf evidence `E` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_evidence(self) -> E {
+        self.trace.into_evidence()
+    }
+
+    /// Consumes the proof handle and returns both the inner carrier and leaf evidence `(M::Inner, E)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_inner_and_evidence(self) -> (M::Inner, E) {
+        (self.inner, self.trace.into_evidence())
+    }
+
+    /// Consumes the proof handle at zero cost and returns both the full refinement subset and leaf evidence `(M::Subset, E)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_subset_and_evidence(self) -> (M::Subset, E)
+    where
+        P: PredOnView<T>,
+        M: WrapSubset<P, T>,
+    {
+        // SAFETY: `self` witnesses that `M::borrow_inner(&self.inner).view()` satisfies `P`.
+        let subset = unsafe { M::wrap_subset(self.inner) };
+        (subset, self.trace.into_evidence())
+    }
+}
+
+impl<Inner, P, T, M> Proof<P, T, M>
+where
+    Inner: TraceBranchState,
+    P: HasTrace<Trace = ElemWitness<Inner>>,
+    T: ?Sized + HasView,
+    M: OwnershipMode<T>,
+{
+    /// Borrows the existential quantifier witness [`ElemWitness<Inner>`] at zero cost (drilling through `AllBytes` / `AnyByte` / `AllElems` / `AnyElem` / `Then`, zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub const fn as_witness(&self) -> &ElemWitness<Inner> {
+        &self.trace
+    }
+
+    /// Returns the 0-based index of the first matching element (or first failing counterexample for universal quantifiers).
+    #[must_use]
+    #[inline]
+    pub const fn witness_index(&self) -> usize {
+        self.trace.index()
+    }
+
+    /// Consumes the proof handle and returns the quantifier witness [`ElemWitness<Inner>`] (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_witness(self) -> ElemWitness<Inner> {
+        self.trace
+    }
+
+    /// Consumes the proof handle and returns both the inner carrier and quantifier witness `(M::Inner, ElemWitness<Inner>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_inner_and_witness(self) -> (M::Inner, ElemWitness<Inner>) {
+        (self.inner, self.trace)
+    }
+
+    /// Consumes the proof handle at zero cost and returns both the full refinement subset and quantifier witness `(M::Subset, ElemWitness<Inner>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_subset_and_witness(self) -> (M::Subset, ElemWitness<Inner>)
+    where
+        P: PredOnView<T>,
+        M: WrapSubset<P, T>,
+    {
+        // SAFETY: `self` witnesses that `M::borrow_inner(&self.inner).view()` satisfies `P`.
+        let subset = unsafe { M::wrap_subset(self.inner) };
+        (subset, self.trace)
     }
 }
 
@@ -284,26 +462,35 @@ where
     }
 }
 
-impl<P: HasTrace, T: HasView + PureClone> Clone for Proof<P, T, Val> {
+impl<P: HasTrace, T: HasView + PureClone> Clone for Proof<P, T, Val>
+where
+    TraceOf<P>: Clone,
+{
     #[inline]
     fn clone(&self) -> Self {
         Self {
-            trace: self.trace,
+            trace: self.trace.clone(),
             inner: self.inner.clone(),
         }
     }
 }
 
-impl<P: HasTrace, T: HasView + PureClone + Copy> Copy for Proof<P, T, Val> {}
+impl<P: HasTrace, T: HasView + PureClone + Copy> Copy for Proof<P, T, Val> where TraceOf<P>: Copy {}
 
-impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Clone for Proof<P, T, Ref<'a>> {
+impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Clone for Proof<P, T, Ref<'a>>
+where
+    TraceOf<P>: Clone,
+{
     #[inline]
     fn clone(&self) -> Self {
-        *self
+        Self {
+            trace: self.trace.clone(),
+            inner: self.inner,
+        }
     }
 }
 
-impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Copy for Proof<P, T, Ref<'a>> {}
+impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Copy for Proof<P, T, Ref<'a>> where TraceOf<P>: Copy {}
 
 #[allow(clippy::missing_fields_in_debug)]
 impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> fmt::Debug for Proof<P, T, M>
@@ -365,6 +552,27 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
         self.0.into_inner()
     }
 
+    /// Borrows the underlying execution and evidence trace `&TraceOf<P>` at zero cost.
+    #[must_use]
+    #[inline]
+    pub const fn as_trace(&self) -> &TraceOf<P> {
+        self.0.as_trace()
+    }
+
+    /// Consumes the error handle and returns the underlying execution/evidence trace `TraceOf<P>` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_trace(self) -> TraceOf<P> {
+        self.0.into_trace()
+    }
+
+    /// Consumes the error handle and returns both the inner carrier and trace `(M::Inner, TraceOf<P>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_inner_and_trace(self) -> (M::Inner, TraceOf<P>) {
+        self.0.into_inner_and_trace()
+    }
+
     /// Strips all outer [`Subset`] layers in one step and borrows the root carrier `&T::Base` (requires `T: HasBase`).
     #[must_use]
     #[inline]
@@ -396,7 +604,18 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
         self.0.into_subset()
     }
 
-    /// Losslessly expands the next runtime error branch by shared borrow without consuming `self` (automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef`, etc.).
+    /// Consumes the error handle at zero cost and returns both the full negated refinement subset and trace `(M::Subset, TraceOf<P>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_subset_and_trace(self) -> (M::Subset, TraceOf<P>)
+    where
+        P: PredOnView<T>,
+        M: WrapSubset<P, T>,
+    {
+        self.0.into_subset_and_trace()
+    }
+
+    /// Losslessly expands the next runtime error branch by shared borrow without consuming `self` (requiring `TraceOf<P>: Clone`, automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef`, etc.).
     #[allow(clippy::type_complexity)]
     #[must_use]
     #[inline]
@@ -408,9 +627,10 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
     >
     where
         P: BranchSplit,
+        TraceOf<P>: Clone,
     {
         let target = M::borrow_inner(&self.0.inner);
-        match P::split_trace(self.0.trace).into_inner() {
+        match P::split_trace(self.0.trace.clone()).into_inner() {
             OrTraceInner::First(ft) => {
                 // SAFETY: `self.0.trace` witnesses that branch 1 held.
                 P::Wrap::wrap_first(unsafe { CheckErr::from_parts_unchecked(ft, target) })
@@ -422,7 +642,7 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
         }
     }
 
-    /// Consumes `self` and losslessly expands the next runtime error branch while preserving ownership mode `M` (automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef`, etc.).
+    /// Consumes `self` and losslessly expands the next runtime error branch while preserving ownership mode `M` (zero `Clone`, automatically drilling in linear evaluation order through `AndFork` / `AndPair` / `AndThen` / `Then` / `ByRef`, etc.).
     #[allow(clippy::type_complexity)]
     #[must_use]
     #[inline]
@@ -444,17 +664,18 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
         }
     }
 
-    /// Drops the first conjunctive promise by shared borrow without consuming `self`, retaining the error proof for the second promise.
+    /// Drops the first conjunctive promise by shared borrow without consuming `self` (requiring `TraceOf<P>: Clone`), retaining the error proof for the second promise.
     #[must_use]
     #[inline]
     pub fn promise_as_drop_first(&self) -> CheckErr<P::SecondPred, T, Ref<'_>>
     where
         P: AndSplit,
+        TraceOf<P>: Clone,
     {
         CheckErr(self.0.promise_as_drop_first())
     }
 
-    /// Consumes `self` and drops the first conjunctive promise, retaining the error proof for the second promise in ownership mode `M`.
+    /// Consumes `self` and drops the first conjunctive promise, retaining the error proof for the second promise in ownership mode `M` (zero `Clone`).
     #[must_use]
     #[inline]
     pub fn promise_into_drop_first(self) -> CheckErr<P::SecondPred, T, M>
@@ -464,17 +685,18 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
         CheckErr(self.0.promise_into_drop_first())
     }
 
-    /// Drops the second conjunctive promise by shared borrow without consuming `self`, retaining the error proof for the first promise (supports dependent conjunctions such as [`AndThen`](crate::func::branch::AndThen)).
+    /// Drops the second conjunctive promise by shared borrow without consuming `self` (requiring `TraceOf<P>: Clone`), retaining the error proof for the first promise (supports dependent conjunctions such as [`AndThen`](crate::func::branch::AndThen)).
     #[must_use]
     #[inline]
     pub fn promise_as_drop_second(&self) -> CheckErr<P::FirstPred, T, Ref<'_>>
     where
         P: AndFirstSplit,
+        TraceOf<P>: Clone,
     {
         CheckErr(self.0.promise_as_drop_second())
     }
 
-    /// Consumes `self` and drops the second conjunctive promise, retaining the error proof for the first promise in ownership mode `M` (supports dependent conjunctions such as [`AndThen`](crate::func::branch::AndThen)).
+    /// Consumes `self` and drops the second conjunctive promise, retaining the error proof for the first promise in ownership mode `M` (zero `Clone`, supports dependent conjunctions such as [`AndThen`](crate::func::branch::AndThen)).
     #[must_use]
     #[inline]
     pub fn promise_into_drop_second(self) -> CheckErr<P::FirstPred, T, M>
@@ -482,6 +704,93 @@ impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> CheckErr<P, T, M> {
         P: AndFirstSplit,
     {
         CheckErr(self.0.promise_into_drop_second())
+    }
+}
+
+impl<E, P, T, M> CheckErr<P, T, M>
+where
+    E: PureDrop + 'static,
+    P: HasTrace<Trace = EvidenceTrace<E>>,
+    T: ?Sized + HasView,
+    M: OwnershipMode<T>,
+{
+    /// Borrows the diagnostic evidence `&E` of the failing leaf at zero cost (drilling through `Then` / `ByRef` / `OnOnly`, zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub const fn as_evidence(&self) -> &E {
+        self.0.as_evidence()
+    }
+
+    /// Consumes the error handle and returns the diagnostic evidence `E` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_evidence(self) -> E {
+        self.0.into_evidence()
+    }
+
+    /// Consumes the error handle and returns both the inner carrier and diagnostic evidence `(M::Inner, E)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_inner_and_evidence(self) -> (M::Inner, E) {
+        self.0.into_inner_and_evidence()
+    }
+
+    /// Consumes the error handle at zero cost and returns both the full negated refinement subset and diagnostic evidence `(M::Subset, E)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_subset_and_evidence(self) -> (M::Subset, E)
+    where
+        P: PredOnView<T>,
+        M: WrapSubset<P, T>,
+    {
+        self.0.into_subset_and_evidence()
+    }
+}
+
+impl<Inner, P, T, M> CheckErr<P, T, M>
+where
+    Inner: TraceBranchState,
+    P: HasTrace<Trace = ElemWitness<Inner>>,
+    T: ?Sized + HasView,
+    M: OwnershipMode<T>,
+{
+    /// Borrows the universal-quantifier counterexample witness [`ElemWitness<Inner>`] at zero cost (drilling through `AllBytes` / `AllElems` / `AllChars` / `Then`, zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub const fn as_witness(&self) -> &ElemWitness<Inner> {
+        self.0.as_witness()
+    }
+
+    /// Returns the 0-based index of the first failing counterexample in the iterator stream.
+    #[must_use]
+    #[inline]
+    pub const fn witness_index(&self) -> usize {
+        self.0.witness_index()
+    }
+
+    /// Consumes the error handle and returns the counterexample witness [`ElemWitness<Inner>`] (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_witness(self) -> ElemWitness<Inner> {
+        self.0.into_witness()
+    }
+
+    /// Consumes the error handle and returns both the inner carrier and counterexample witness `(M::Inner, ElemWitness<Inner>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_inner_and_witness(self) -> (M::Inner, ElemWitness<Inner>) {
+        self.0.into_inner_and_witness()
+    }
+
+    /// Consumes the error handle at zero cost and returns both the full negated refinement subset and counterexample witness `(M::Subset, ElemWitness<Inner>)` (zero `Clone`).
+    #[must_use]
+    #[inline]
+    pub fn into_subset_and_witness(self) -> (M::Subset, ElemWitness<Inner>)
+    where
+        P: PredOnView<T>,
+        M: WrapSubset<P, T>,
+    {
+        self.0.into_subset_and_witness()
     }
 }
 
@@ -515,23 +824,32 @@ where
     }
 }
 
-impl<P: HasTrace, T: HasView + PureClone> Clone for CheckErr<P, T, Val> {
+impl<P: HasTrace, T: HasView + PureClone> Clone for CheckErr<P, T, Val>
+where
+    TraceOf<P>: Clone,
+{
     #[inline]
     fn clone(&self) -> Self {
         Self(self.0.clone())
     }
 }
 
-impl<P: HasTrace, T: HasView + PureClone + Copy> Copy for CheckErr<P, T, Val> {}
+impl<P: HasTrace, T: HasView + PureClone + Copy> Copy for CheckErr<P, T, Val> where TraceOf<P>: Copy {}
 
-impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Clone for CheckErr<P, T, Ref<'a>> {
+impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Clone for CheckErr<P, T, Ref<'a>>
+where
+    TraceOf<P>: Clone,
+{
     #[inline]
     fn clone(&self) -> Self {
-        *self
+        Self(self.0.clone())
     }
 }
 
-impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Copy for CheckErr<P, T, Ref<'a>> {}
+impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> Copy for CheckErr<P, T, Ref<'a>> where
+    TraceOf<P>: Copy
+{
+}
 
 impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> fmt::Debug for CheckErr<P, T, M>
 where
@@ -619,26 +937,38 @@ impl<'a, P: PredOnView<T> + HasTrace, T: ?Sized + HasView + 'a> From<CheckErr<P,
     }
 }
 
-// SAFETY: `TraceOf<P>` is a `Copy` pure tag with no custom `Drop`, so dropping only drops `M::Inner: PureDrop`.
+// SAFETY: `TraceOf<P>: TraceBranchState` guarantees `PureDrop` on the trace, so dropping only drops `TraceOf<P>` and `M::Inner: PureDrop`.
 unsafe impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> PureDrop for Proof<P, T, M> where
     M::Inner: PureDrop
 {
 }
 
-// SAFETY: `CheckErr` is a transparent newtype around `Proof`, so dropping only drops the inner `Proof` (`M::Inner: PureDrop`).
+// SAFETY: `CheckErr` is a transparent newtype around `Proof`, so dropping only drops the inner `Proof` (`TraceOf<P>: PureDrop` and `M::Inner: PureDrop`).
 unsafe impl<P: HasTrace, T: ?Sized + HasView, M: OwnershipMode<T>> PureDrop for CheckErr<P, T, M> where
     M::Inner: PureDrop
 {
 }
 
-// SAFETY: `Proof::clone` (by value) only copies the `Copy` tag and delegates to `T: PureClone`, terminating without side effects while preserving the pure view.
-unsafe impl<P: HasTrace, T: HasView + PureClone> PureClone for Proof<P, T, Val> {}
+// SAFETY: `Proof::clone` (by value) delegates to `TraceOf<P>: PureClone` and `T: PureClone`, terminating without side effects while preserving the pure view.
+unsafe impl<P: HasTrace, T: HasView + PureClone> PureClone for Proof<P, T, Val> where
+    TraceOf<P>: PureClone
+{
+}
 
-// SAFETY: `Proof::clone` (shared ref) shallow-copies only the `Copy` tag and `&'a T`.
-unsafe impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> PureClone for Proof<P, T, Ref<'a>> {}
+// SAFETY: `Proof::clone` (shared ref) delegates to `TraceOf<P>: PureClone` and shallow-copies `&'a T`.
+unsafe impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> PureClone for Proof<P, T, Ref<'a>> where
+    TraceOf<P>: PureClone
+{
+}
 
 // SAFETY: `CheckErr::clone` (by value) delegates directly to `Proof::clone`, preserving `PureClone`.
-unsafe impl<P: HasTrace, T: HasView + PureClone> PureClone for CheckErr<P, T, Val> {}
+unsafe impl<P: HasTrace, T: HasView + PureClone> PureClone for CheckErr<P, T, Val> where
+    TraceOf<P>: PureClone
+{
+}
 
-// SAFETY: `CheckErr::clone` (shared ref) delegates directly to `Proof::clone`'s shallow copy.
-unsafe impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> PureClone for CheckErr<P, T, Ref<'a>> {}
+// SAFETY: `CheckErr::clone` (shared ref) delegates directly to `Proof::clone`.
+unsafe impl<'a, P: HasTrace, T: ?Sized + HasView + 'a> PureClone for CheckErr<P, T, Ref<'a>> where
+    TraceOf<P>: PureClone
+{
+}

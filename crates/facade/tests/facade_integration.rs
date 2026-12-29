@@ -8,50 +8,52 @@
 use fy_refine::prelude::*;
 
 #[test]
-fn facade_macros_and_lang_tag_rules_work_via_single_prelude() {
-    type UKey = and_fork!(
+fn facade_macros_and_structural_rules_work_via_single_prelude() {
+    type ByteDigit = ByRef<InRangeClosedClosed<Const<U8<b'0'>>, Const<U8<b'9'>>>>;
+    type ByteLower = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
+    type ByteLowerAlnum = or_fork!(ByteLower, ByteDigit);
+    type SegKey = and_fork!(
         LenEq<2>,
         then!(
             AsBytes,
             and_fork!(
-                then!(First, IsSomeAnd<IsAsciiAlphanumeric>),
-                then!(Last, IsSomeAnd<IsAsciiAlphabetic>),
+                then!(First, IsSomeAnd<ByteLowerAlnum>),
+                then!(Last, IsSomeAnd<ByteLower>),
             )
         ),
     );
-    type UAttrOrType = and_fork!(LenInRangeClosedClosed<3, 8>, AllBytes<IsAsciiAlphanumeric>);
-    type UExt = and_fork!(
-        then!(SplitByte<b'-'>, IterAll<or_fork!(UKey, UAttrOrType)>),
+    type SegVal = and_fork!(LenInRangeClosedClosed<3, 8>, AllBytes<ByteLowerAlnum>);
+    type GroupedExt = and_fork!(
+        then!(SplitByte<b'-'>, IterAll<or_fork!(SegKey, SegVal)>),
         then!(
             SplitByte<b'-'>,
             IterTakeWhile<LenGe<3>>,
-            IterAllDistinct<EqIgnoreAsciiCaseRef>
+            IterAllDistinct<EqRef>
         ),
         then!(
             SplitByte<b'-'>,
             IterSkipWhile<LenGe<3>>,
             IterFilter<LenEq<2>>,
-            IterAllDistinct<EqIgnoreAsciiCaseRef>
+            IterAllDistinct<EqRef>
         ),
     );
-    type CanonicalVariant = and_fork!(
-        AllBytes<IsAsciiAlphanumeric>,
+    type LowerVariant = and_fork!(
+        AllBytes<ByteLowerAlnum>,
         or_fork!(
             LenInRangeClosedClosed<5, 8>,
-            and_fork!(LenEq<4>, then!(AsBytes, First, IsSomeAnd<IsAsciiDigit>)),
+            and_fork!(LenEq<4>, then!(AsBytes, First, IsSomeAnd<ByteDigit>)),
         ),
-        NoAsciiUppercase,
     );
     type RightAnd3 = and_fork!(Gt0, IsEven, IsMultipleOf<4>);
     type RightOr3 = or_fork!(Lt0, Eq0, IsEven);
 
-    assert!(Subset::<UExt, str>::try_from_ref("attr1-ca-gregory-kf-upper").is_ok());
-    assert!(Subset::<UExt, str>::try_from_ref("attr1-ATTR1-ca-gregory").is_err());
-    assert!(Subset::<UExt, str>::try_from_ref("ca-gregory-CA-iso").is_err());
+    assert!(Subset::<GroupedExt, str>::try_from_ref("attr1-ca-gregory-kf-upper").is_ok());
+    assert!(Subset::<GroupedExt, str>::try_from_ref("attr1-attr1-ca-gregory").is_err());
+    assert!(Subset::<GroupedExt, str>::try_from_ref("ca-gregory-ca-iso").is_err());
 
-    assert!(Subset::<CanonicalVariant, str>::try_from_ref("1996").is_ok());
-    assert!(Subset::<CanonicalVariant, str>::try_from_ref("fonipa").is_ok());
-    assert!(Subset::<CanonicalVariant, str>::try_from_ref("Fonipa").is_err());
+    assert!(Subset::<LowerVariant, str>::try_from_ref("1996").is_ok());
+    assert!(Subset::<LowerVariant, str>::try_from_ref("fonipa").is_ok());
+    assert!(Subset::<LowerVariant, str>::try_from_ref("Fonipa").is_err());
 
     // Verify right-associativity of `and_fork!` and `or_fork!` so exact proofs/errors peel left-to-right in evaluation order
     let _: fn(RightAnd3) -> AndFork<Gt0, AndFork<IsEven, IsMultipleOf<4>>> = |x| x;
@@ -132,7 +134,7 @@ fn facade_derives_work_out_of_the_box_without_crate_attr() {
             config::Port,
             InRangeClosedClosed<Const<U16<1>>, Const<U16<65535>>>
         ),
-        then!(config::Host, and_fork!(IsNonEmpty, NoAsciiUppercase)),
+        then!(config::Host, and_fork!(IsNonEmpty, LenLe<253>)),
     );
     type ValidAction = MatchOnly<(
         On<action::Ping, Always<True>>,
@@ -194,7 +196,7 @@ fn facade_root_reexports_traits_and_const_macros_work() {
         Answer: u16 = 42;
     }
 
-    assert!(EqIgnoreAsciiCaseConst::<Const<StrTrue>>::call("TRUE"));
+    assert!(EqConst::<Const<StrTrue>>::call("true"));
     assert_eq!(Const::<StrRoot>::call(()), "root");
     assert!(EqConst::<Const<Magic>>::call(&b"FY"[..]));
     assert_eq!(Const::<Answer>::call(()), 42);
@@ -451,4 +453,59 @@ fn cross_carrier_edge_cases_cover_lifetimes_defaults_raw_idents_assoc_and_enums(
         SingleVariant::Only(String::from("s")),
         SingleVariant::Only("s")
     );
+}
+
+#[test]
+fn facade_prelude_quantifier_witness_and_unit_trace_work() {
+    use fy_refine::subset::exact::{HasTrace, TraceOf};
+
+    fn assert_unit<P: HasTrace>()
+    where
+        TraceOf<P>: UnitTrace,
+    {
+    }
+
+    type AllPosEven = AllElems<and_fork!(Gt0, IsEven)>;
+
+    let err = Subset::<AllPosEven, [i32]>::try_from_ref(&[2, 4, 7, 8][..]).expect_err("7 is odd");
+    assert_eq!(err.witness_index(), 2);
+    assert!(matches!(
+        err.into_witness().into_trace().into_branch(),
+        OrBranch::Second(_)
+    ));
+
+    let hyphen =
+        Subset::<AnyByte<EqByte<b'-'>>, str>::try_prove_ref("zh-Hans").expect("hyphen at 2");
+    assert_eq!(hyphen.witness_index(), 2);
+
+    assert_unit::<AllPosEven>();
+}
+
+#[test]
+fn facade_prelude_transparent_cast_and_slice_isomorphisms_work() {
+    type Three = and_fork!(Gt0, IsEven, Ge0);
+    type DropToEven = then!(PromiseDropFirst, PromiseDropSecond);
+
+    let arr = [
+        Subset::<Three, i32>::try_from_val(4).expect("ok"),
+        Subset::<Three, i32>::try_from_val(8).expect("ok"),
+    ];
+    let even_slice: &[Subset<IsEven, i32>] = Cast::<DropToEven>::slice(&arr);
+    assert_eq!(Subset::slice_as_inner(even_slice), &[4, 8]);
+
+    #[cfg(feature = "alloc")]
+    {
+        let items = vec![
+            Subset::<Three, i32>::try_from_val(4).expect("ok"),
+            Subset::<Three, i32>::try_from_val(8).expect("ok"),
+        ];
+        let even_vec: Vec<Subset<IsEven, i32>> = Cast::<DropToEven>::vec(items);
+        let all_even: Subset<AllElems<IsEven>, Vec<i32>> = even_vec.into();
+        assert_eq!(all_even.as_inner(), &[4, 8]);
+
+        let boxed_str: Box<Subset<and_fork!(IsNonEmpty, LenLe<8>), str>> =
+            Subset::try_from_box(Box::<str>::from("fy")).expect("ok");
+        let boxed_ne: Box<Subset<IsNonEmpty, str>> = Cast::<PromiseDropSecond>::boxed(boxed_str);
+        assert_eq!(boxed_ne.as_inner(), "fy");
+    }
 }

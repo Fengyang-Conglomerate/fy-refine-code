@@ -113,6 +113,38 @@ impl<T> SliceView<T> {
             .map(|(last, init)| (last.view(), Self::from_slice(init)))
     }
 
+    /// Borrows the contiguous read-only slice `&[T]` at zero cost when the element type is its own canonical pure observation view
+    /// (`T: HasView<View = T>`, such as `u8`, `u16`, `u32`, or `char`), enabling downstream SIMD/SWAR fast paths (such as `core::str::from_utf8`).
+    ///
+    /// Interior-mutable types (such as `Cell<u8>`) and containers with storage metadata (such as `Vec<u8>`) are statically rejected at compile time:
+    ///
+    /// ```compile_fail,E0277
+    /// use core::cell::Cell;
+    /// use fy_refine_core::pure::view::{HasView, SliceView};
+    ///
+    /// fn reject_cell_slice(s: &[Cell<u8>]) -> &[Cell<u8>] {
+    ///     let v: &SliceView<Cell<u8>> = s.view();
+    ///     v.as_slice()
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0271
+    /// use fy_refine_core::pure::view::{HasView, SliceView};
+    ///
+    /// fn reject_vec_slice(s: &[Vec<u8>]) -> &[Vec<u8>] {
+    ///     let v: &SliceView<Vec<u8>> = s.view();
+    ///     v.as_slice()
+    /// }
+    /// ```
+    #[must_use]
+    #[inline]
+    pub const fn as_slice(&self) -> &[T]
+    where
+        T: HasView<View = T>,
+    {
+        &self.0
+    }
+
     /// Iterates over element canonical pure views in logical order (statically requires `T: HasView`).
     #[inline]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T::View> + ExactSizeIterator
@@ -170,6 +202,26 @@ impl<T, const N: usize> ArrayView<T, N> {
     #[inline]
     pub const fn as_slice_view(&self) -> &SliceView<T> {
         SliceView::from_slice(self.0.as_slice())
+    }
+
+    /// Borrows the underlying fixed-size array `&[T; N]` at zero cost when the element type is its own canonical pure observation view (`T: HasView<View = T>`).
+    #[must_use]
+    #[inline]
+    pub const fn as_array(&self) -> &[T; N]
+    where
+        T: HasView<View = T>,
+    {
+        &self.0
+    }
+
+    /// Borrows the underlying contiguous slice `&[T]` at zero cost when the element type is its own canonical pure observation view (`T: HasView<View = T>`).
+    #[must_use]
+    #[inline]
+    pub const fn as_slice(&self) -> &[T]
+    where
+        T: HasView<View = T>,
+    {
+        self.0.as_slice()
     }
 
     /// Returns the compile-time length `N` of the fixed-length array (allows `T` with interior mutability).

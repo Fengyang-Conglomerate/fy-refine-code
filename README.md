@@ -20,15 +20,15 @@ English | [简体中文](https://github.com/Fengyang-Conglomerate/fy-refine-code
 
 ### 1. Dual-Axis Orthogonal Peeling × Pure Observation View Firewall
 
-![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/dual-axis-firewall.svg)
+![Dual-axis orthogonal peeling and pure observation view firewall](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/main/assets/dual-axis-firewall.svg)
 
 ### 2. Lossless Bidirectional Exact Proof Flow
 
-![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/exact-proof-flow.svg)
+![Lossless bidirectional exact proof flow](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/main/assets/exact-proof-flow.svg)
 
 ### 3. Three-Tier Canonical Float Lattice & Infinite Monotonic Inheritance
 
-![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/v0.3.0/assets/float-lattice.svg)
+![Three-tier canonical float refinement lattice and infinite monotonic inheritance](https://raw.githubusercontent.com/Fengyang-Conglomerate/fy-refine-code/main/assets/float-lattice.svg)
 
 ---
 
@@ -36,9 +36,9 @@ English | [简体中文](https://github.com/Fengyang-Conglomerate/fy-refine-code
 
 | Dimension | Core Primitives / Macros | Key Static Guarantees |
 | :--- | :--- | :--- |
-| **Transparent Refined Carrier** | `Subset<P, T>`, `try_from_{val,ref,mut}`, `try_prove_{val,ref,mut}`, `promise_*`, `to_owned_subset`, `{first,last}_inner` | `#[repr(transparent)]`, DST support (`str`/`[T]`) with zero-recheck `ToOwned` / `Cow`, generic `Borrow`, no `Deref` decay, blocks implicit `Unsize` and predicate covariance |
+| **Transparent Carrier & Zero-Copy Casts** | `Subset<P, T>`, `try_from_{val,ref,mut}`, `try_prove_{val,ref,mut}`, `DecideLeaf` / `EvidenceLeaf<E>` / `ElemWitness`, `TransparentCast` / `TransparentBiject` / `Cast`, `Subset::slice_as_inner`, `AllElems` / `AllBytes` isomorphisms, `promise_*`, `to_owned_subset`, `{first,last}_inner` | `#[repr(transparent)]` zero-byte overhead, DST support (`str`/`[T]`), non-`Clone` structured diagnostic evidence, quantifier index witnesses, zero-copy slice/array/`Vec`/`Box`/`Rc`/`Arc` promise widening & isomorphic casts, zero-recheck `ToOwned` / `Cow`, generic `Borrow`, no `Deref` decay |
 | **Dual-Layer Purity Contracts** | `Base{Func,Eq,Ord,Hash}` × `Pure{Func,Eq,Ord,Hash,Drop,Clone,Borrow,ToOwned}` | Overcomes non-`#[fundamental]` orphan rules with built-in exact `12×12` cross-base integer comparison |
-| **Ranges & Char Classification** | `InRange{Closed,Open}{Closed,Open}`, `LenInRange*`, `IsAscii*`, `Eq{Byte,Char}`, `Is{Ascii,}Trimmed`, `No{Ascii,Unicode}{Upper,Lower}case` | Symmetric four-state open/closed intervals, white-box value/reference-compatible ASCII byte/char classification, `O(1)` boundary whitespace checks, and exact logical negation |
+| **Ranges & Comparisons** | `InRange{Closed,Open}{Closed,Open}`, `LenInRange*`, `Eq{Byte,Char}`, `Ne{Byte,Char}`, `Cmp{Ref,0}` | Symmetric four-state open/closed intervals, exact logical negation, and transparent white-box interval composition |
 | **Dependent Refinement & Exhaustive Match** | `AndThen`, `RefineIf`, `Match` / `MatchOnly` / `MatchExcept`, `Index<I>`, `IndexFromEnd<I>`, `IndexLast`, `UnwrapVariant` | Prerequisite proofs unlock forward/reverse branch-free access; order-independent enum matching proved exhaustive at compile time |
 | **Zero-Allocation Pure Streams & Splitting** | `Elems` / `Bytes` / `Chars` / `SplitByte` / `SplitChar` / `SplitOnce*` + `Iter{All,Any,SplitBefore,Count*,AllDistinct,IsSortedBy,...}` | Pure `no_std` with zero heap allocation; express lookahead chunked grammars and uniqueness rules with zero handwritten `unsafe` |
 | **Flat, Constant & Derive Macros** | `and_fork!`, `or_fork!`, `then!`, `and_then!`, `define_const_{str,val}!`; `#[derive(PureView, PureDrop, PureClone, PureEq, PureOrd, PureHash)]` | Zero wrapper types with native exact proofs; derive macros support `#[refine(opaque)]` and cross-carrier `#[refine(cross_carrier)]` |
@@ -94,7 +94,7 @@ enum Action {
 
 type ValidConfig = and_fork!(
     then!(config::Port, InRangeClosedClosed<Const<U16<1>>, Const<U16<65535>>>),
-    then!(config::Host, and_fork!(IsNonEmpty, NoAsciiUppercase)),
+    then!(config::Host, and_fork!(IsNonEmpty, LenLe<253>)),
 );
 type ValidAction = MatchOnly<(
     On<action::Ping, Always<True>>,
@@ -118,20 +118,23 @@ let act = Subset::<ValidAction, Action>::try_from_val(Action::Send {
 assert!(IsVariant::<action::Send>::call(&act));
 ```
 
-### `no_std` Pure Stream Grammars & Monotonic Canonical Float Inheritance
+### `no_std` Quantifier Witnesses, Zero-Copy Container Casts & Canonical Float Inheritance
 
 ```rust
 use fy_refine::prelude::*;
 
-type DistinctSubtags = and_fork!(
-    then!(
-        SplitByte<b'-'>,
-        IterAll<and_fork!(LenInRangeClosedClosed<3, 8>, AllBytes<IsAsciiAlphanumeric>)>
-    ),
-    then!(SplitByte<b'-'>, IterAllDistinct<EqIgnoreAsciiCaseRef>),
-);
-assert!(Subset::<DistinctSubtags, str>::try_from_ref("attr1-gregory-upper").is_ok());
-assert!(Subset::<DistinctSubtags, str>::try_from_ref("attr1-ATTR1-upper").is_err());
+type AllPosEven = AllElems<and_fork!(Gt0, IsEven)>;
+let err = Subset::<AllPosEven, [i32]>::try_from_ref(&[2, 4, 7, 8][..]).expect_err("7 is odd");
+assert_eq!(err.witness_index(), 2); // Directly pinpoints the 3rd element (index 2)
+assert!(matches!(err.into_witness().into_trace().into_branch(), OrBranch::Second(_)));
+
+// Zero-copy slice/container promise widening and unwrapping (`const fn`, `Vec`, `Box`/`Rc`/`Arc`, and `?Sized` DSTs)
+let items = [
+    Subset::<and_fork!(Gt0, IsEven), i32>::try_from_val(4).expect("ok"),
+    Subset::<and_fork!(Gt0, IsEven), i32>::try_from_val(8).expect("ok"),
+];
+let gt0_slice: &[Subset<Gt0, i32>] = Cast::<PromiseDropSecond>::slice(&items);
+assert_eq!(Subset::slice_as_inner(gt0_slice), &[4, 8]);
 
 let c = CanonicalF32::try_from_val(3.0_f32).expect("canonical");
 let r = RationalF32::try_from_val(c).expect("finite rational");
@@ -157,10 +160,10 @@ assert_eq!(odd, c);
 ```toml
 # Default setup (std + macros)
 [dependencies]
-fy-refine = "0.4"
+fy-refine = "0.5"
 
 # Pure no_std + derive macros + checked serde
-# fy-refine = { version = "0.4", default-features = false, features = ["macros", "serde"] }
+# fy-refine = { version = "0.5", default-features = false, features = ["macros", "serde"] }
 ```
 
 ### Feature Matrix

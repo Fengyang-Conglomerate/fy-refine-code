@@ -7,6 +7,7 @@
 
 use core::cmp::Ordering;
 
+use crate::func::constant::{Char, Const, U8};
 use crate::func::logic::AndFork;
 use crate::func::wire::pair::{Fork, MapPair, SplitPairRef, UnitRight, WithRightRef};
 use crate::func::wire::single::{ByRef, Id, Then};
@@ -189,6 +190,18 @@ pub type LeConst<C> = Then<UnitRight, Then<MapPair<Id, C>, WithRightRef<LeRef>>>
 pub type GtConst<C> = Then<UnitRight, Then<MapPair<Id, C>, WithRightRef<GtRef>>>;
 /// Greater-than-or-equal comparison alias against nullary constant operator `C`.
 pub type GeConst<C> = Then<UnitRight, Then<MapPair<Id, C>, WithRightRef<GeRef>>>;
+
+/// Predicate alias testing byte equality against compile-time constant `B` (supports by-value `u8`, `&u8`, and any refined subset viewing as `u8`; negation: [`NeByte<B>`]).
+pub type EqByte<const B: u8> = ByRef<EqConst<Const<U8<B>>>>;
+
+/// Predicate alias testing byte inequality against compile-time constant `B` (supports by-value `u8`, `&u8`, and any refined subset viewing as `u8`; negation: [`EqByte<B>`]).
+pub type NeByte<const B: u8> = ByRef<NeConst<Const<U8<B>>>>;
+
+/// Predicate alias testing `char` equality against compile-time constant `C` (supports by-value `char`, `&char`, and any refined subset viewing as `char`; negation: [`NeChar<C>`]).
+pub type EqChar<const C: char> = ByRef<EqConst<Const<Char<C>>>>;
+
+/// Predicate alias testing `char` inequality against compile-time constant `C` (supports by-value `char`, `&char`, and any refined subset viewing as `char`; negation: [`EqChar<C>`]).
+pub type NeChar<const C: char> = ByRef<NeConst<Const<Char<C>>>>;
 
 // ============================================================================
 // 6. Symmetric four-way open/closed range aliases (`InRange{Closed,Open}{Closed,Open}<Lo, Hi>`)

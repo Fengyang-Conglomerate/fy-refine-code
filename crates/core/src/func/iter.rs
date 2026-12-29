@@ -996,12 +996,13 @@ mod tests {
     }
 
     #[test]
-    fn iter_split_before_and_iter_count_aliases_express_uts35_whitebox() {
-        use crate::func::ascii::{EqIgnoreAsciiCaseConst, IsAsciiAlphabetic, IsAsciiAlphanumeric};
-        use crate::func::constant::ConstVal;
+    fn iter_split_before_and_iter_count_aliases_express_grouped_segments_whitebox() {
+        use crate::func::cmp::InRangeClosedClosed;
+        use crate::func::constant::{Const, ConstVal, U8};
         use crate::func::len::LenEq;
         use crate::func::logic::OrFork;
         use crate::func::slice::SplitFirst;
+        use crate::func::wire::single::ByRef;
 
         use super::{
             IterCountEq, IterCountGe, IterCountGt, IterCountInRangeClosedClosed,
@@ -1009,34 +1010,32 @@ mod tests {
             IterCountLe, IterCountLt, IterCountNe, IterSplitBefore,
         };
 
-        struct StrTrue;
-        impl ConstVal for StrTrue {
-            type Value = &'static str;
-            const VAL: &'static str = "true";
+        struct BytesTrue;
+        impl ConstVal for BytesTrue {
+            type Value = &'static [u8];
+            const VAL: &'static [u8] = b"true";
         }
-        type IsUKey = AndFork<
+        type ByteLower = ByRef<InRangeClosedClosed<Const<U8<b'a'>>, Const<U8<b'z'>>>>;
+        type ByteDigit = ByRef<InRangeClosedClosed<Const<U8<b'0'>>, Const<U8<b'9'>>>>;
+        type ByteLowerAlnum = OrFork<ByteLower, ByteDigit>;
+        type IsKeySeg = AndFork<
             LenEq<2>,
             Then<
                 SplitFirst,
                 IsSomeAnd<
-                    AndFork<
-                        Then<Proj<0>, IsAsciiAlphanumeric>,
-                        Then<Proj<1>, AllBytes<IsAsciiAlphabetic>>,
-                    >,
+                    AndFork<Then<Proj<0>, ByteLowerAlnum>, Then<Proj<1>, AllBytes<ByteLower>>>,
                 >,
             >,
         >;
-        type ChunkNotRedundantTrue = OrFork<
-            IterCountNe<2>,
-            Then<IterNth<1>, IsSomeAnd<Not<EqIgnoreAsciiCaseConst<Const<StrTrue>>>>>,
-        >;
-        type ValidCanonicalUExt = Then<
+        type ChunkNotRedundantTrue =
+            OrFork<IterCountNe<2>, Then<IterNth<1>, IsSomeAnd<Not<EqConst<Const<BytesTrue>>>>>>;
+        type ValidGroupedSegments = Then<
             SplitByte<b'-'>,
             Then<
                 IterSkip<1>,
                 Then<
-                    IterSkipWhile<Not<IsUKey>>,
-                    Then<IterSplitBefore<IsUKey>, IterAll<ChunkNotRedundantTrue>>,
+                    IterSkipWhile<Not<IsKeySeg>>,
+                    Then<IterSplitBefore<IsKeySeg>, IterAll<ChunkNotRedundantTrue>>,
                 >,
             >,
         >;
@@ -1067,14 +1066,14 @@ mod tests {
             &arr3
         ));
 
-        // 2. Real-world UTS #35 `-u-` canonical extension expressed white-box:
-        //    skip leading attributes, chunk by 2-byte keys (alnum + alpha), reject redundant 2-subtag key-value pairs ending in `"true"`,
-        //    while accepting 3-subtag `["kn", "true", "foo"]` and valueless single keys `["kb"]`!
-        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-attr1-ca-gregory-kb").is_ok());
-        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-kn-true-foo").is_ok());
-        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-attr1-attr2").is_ok());
-        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-kf-true").is_err());
-        assert!(Subset::<ValidCanonicalUExt, str>::try_from_ref("u-ca-gregory-kf-TRUE").is_err());
+        // 2. Chunked segment validation by 2-byte key header: skip leading attribute segments,
+        //    reject redundant 2-segment pairs ending in `"true"`, while accepting 3-segment
+        //    `["kn", "true", "foo"]` and valueless single keys `["kb"]`
+        assert!(Subset::<ValidGroupedSegments, str>::try_from_ref("u-attr1-ca-gregory-kb").is_ok());
+        assert!(Subset::<ValidGroupedSegments, str>::try_from_ref("u-kn-true-foo").is_ok());
+        assert!(Subset::<ValidGroupedSegments, str>::try_from_ref("u-attr1-attr2").is_ok());
+        assert!(Subset::<ValidGroupedSegments, str>::try_from_ref("u-kf-true").is_err());
+        assert!(Subset::<ValidGroupedSegments, str>::try_from_ref("u-ca-gregory-kf-true").is_err());
     }
 
     #[test]
